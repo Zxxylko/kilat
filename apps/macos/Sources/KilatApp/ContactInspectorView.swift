@@ -10,6 +10,20 @@ struct ContactInspectorView: View {
         vm.messages.filter { $0.mediaKind != nil }
     }
 
+    private var visualMediaMessages: [WaMessage] {
+        vm.messages.filter {
+            let k = $0.mediaKind ?? ""
+            return k == "image" || k == "video" || k == "ptv" || k == "sticker"
+        }.reversed()
+    }
+
+    private var documentMediaMessages: [WaMessage] {
+        vm.messages.filter {
+            let k = $0.mediaKind ?? ""
+            return !k.isEmpty && k != "image" && k != "video" && k != "ptv" && k != "sticker"
+        }.reversed()
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -228,39 +242,40 @@ struct ContactInspectorView: View {
     }
 
     private var sharedFilesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Media & Dokumen (\(sharedMediaMessages.count))", systemImage: "doc.on.doc")
-                .font(.system(size: 12.5, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Media & File (\(sharedMediaMessages.count))", systemImage: "photo.on.rectangle.angled")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Spacer()
+                if let chat = vm.selectedChat {
+                    Button("Lihat Semua") {
+                        vm.openSharedMediaGallery(for: chat)
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
 
             if sharedMediaMessages.isEmpty {
-                Text("Belum ada media di percakapan ini.")
+                Text("Belum ada media atau file di percakapan ini.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(sharedMediaMessages.prefix(20), id: \.id) { msg in
-                    HStack(spacing: 8) {
-                        Image(systemName: msg.mediaKind == "image" ? "photo.fill" : "doc.fill")
-                            .foregroundStyle(Color.accentColor)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(msg.mediaFileName ?? "Media")
-                                .font(.system(size: 12, weight: .medium))
-                                .lineLimit(1)
-                            if msg.mediaSize > 0 {
-                                Text(KilatTheme.formatByteCount(msg.mediaSize))
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(.secondary)
-                            }
+                if !visualMediaMessages.isEmpty {
+                    let cols = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
+                    LazyVGrid(columns: cols, spacing: 5) {
+                        ForEach(visualMediaMessages.prefix(6), id: \.id) { msg in
+                            SharedMediaThumbnailTile(vm: vm, msg: msg, size: 78)
                         }
-                        Spacer()
-                        Button {
-                            Task { await vm.saveMediaToDisk(message: msg) }
-                        } label: {
-                            Image(systemName: "arrow.down.circle")
-                        }
-                        .buttonStyle(.borderless)
                     }
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                }
+
+                if !documentMediaMessages.isEmpty {
+                    VStack(spacing: 5) {
+                        ForEach(documentMediaMessages.prefix(4), id: \.id) { msg in
+                            SharedFileCompactRow(vm: vm, msg: msg)
+                        }
+                    }
                 }
             }
         }
@@ -287,5 +302,361 @@ struct ContactInspectorView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
         }
+    }
+}
+
+// MARK: - Shared Media, Files & Links Components (Native Apple HIG)
+
+struct SharedMediaThumbnailTile: View {
+    @ObservedObject var vm: KilatViewModel
+    let msg: WaMessage
+    var size: CGFloat = 112
+
+    private var isVideo: Bool {
+        msg.mediaKind == "video" || msg.mediaKind == "ptv"
+    }
+
+    var body: some View {
+        Button {
+            Task {
+                if isVideo {
+                    await vm.openInAppVideoPlayer(for: msg)
+                } else {
+                    await vm.openImageLightbox(for: msg)
+                }
+            }
+        } label: {
+            ZStack {
+                if let img = vm.imageThumbnails[msg.id] {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipped()
+                } else {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.07))
+                        .frame(width: size, height: size)
+                        .overlay(
+                            Image(systemName: isVideo ? "video.fill" : (msg.mediaKind == "sticker" ? "face.smiling" : "photo"))
+                                .font(.system(size: size * 0.24))
+                                .foregroundStyle(.secondary)
+                        )
+                }
+
+                if isVideo {
+                    Circle()
+                        .fill(Color.black.opacity(0.55))
+                        .frame(width: 28, height: 28)
+                        .overlay(
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .offset(x: 1)
+                        )
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .onAppear {
+            vm.requestImagePreview(for: msg)
+        }
+        .contextMenu {
+            Button {
+                Task {
+                    if isVideo {
+                        await vm.openInAppVideoPlayer(for: msg)
+                    } else {
+                        await vm.openImageLightbox(for: msg)
+                    }
+                }
+            } label: {
+                Label(isVideo ? "Putar Video" : "Lihat Ukuran Penuh", systemImage: isVideo ? "play.circle" : "arrow.up.left.and.arrow.down.right")
+            }
+            Button {
+                Task { await vm.saveMediaToDisk(message: msg) }
+            } label: {
+                Label("Simpan ke Mac...", systemImage: "arrow.down.circle")
+            }
+        }
+    }
+}
+
+struct SharedFileCompactRow: View {
+    @ObservedObject var vm: KilatViewModel
+    let msg: WaMessage
+
+    private var iconName: String {
+        let k = (msg.mediaKind ?? "").lowercased()
+        let name = (msg.mediaFileName ?? "").lowercased()
+        if k == "audio" || k == "ptt" { return "waveform" }
+        if name.hasSuffix(".pdf") { return "doc.richtext.fill" }
+        if name.hasSuffix(".zip") || name.hasSuffix(".rar") || name.hasSuffix(".7z") { return "doc.zipper" }
+        if name.hasSuffix(".xls") || name.hasSuffix(".xlsx") || name.hasSuffix(".csv") { return "tablecells.fill" }
+        if name.hasSuffix(".ppt") || name.hasSuffix(".pptx") { return "rectangle.on.rectangle.angled" }
+        return "doc.fill"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .frame(width: 28, height: 28)
+                Image(systemName: iconName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(msg.mediaFileName ?? ((msg.mediaKind == "audio" || msg.mediaKind == "ptt") ? "Pesan Suara" : "Dokumen"))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if msg.mediaSize > 0 {
+                        Text(KilatTheme.formatByteCount(msg.mediaSize))
+                    }
+                    Text(KilatTheme.formatRelativeTimestamp(epochMs: msg.timestamp))
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                Task { await vm.openMediaInDefaultApp(message: msg) }
+            } label: {
+                Image(systemName: "arrow.up.right.square")
+                    .font(.system(size: 12))
+            }
+            .buttonStyle(.borderless)
+            .help("Buka file")
+
+            Button {
+                Task { await vm.saveMediaToDisk(message: msg) }
+            } label: {
+                Image(systemName: "arrow.down.circle")
+                    .font(.system(size: 12.5))
+            }
+            .buttonStyle(.borderless)
+            .help("Simpan ke Mac")
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+    }
+}
+
+struct SharedLinkEntry: Identifiable {
+    let id: String
+    let urlString: String
+    let host: String
+    let senderName: String
+    let timestamp: Int64
+}
+
+struct SharedMediaGallerySheet: View {
+    @ObservedObject var vm: KilatViewModel
+
+    private var filteredMedia: [WaMessage] {
+        let q = vm.sharedMediaQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return vm.sharedMediaHistory.filter { msg in
+            let k = msg.mediaKind ?? ""
+            guard k == "image" || k == "video" || k == "ptv" || k == "sticker" else { return false }
+            if q.isEmpty { return true }
+            return (msg.mediaFileName ?? "").lowercased().contains(q)
+                || msg.bodyText.lowercased().contains(q)
+        }
+    }
+
+    private var filteredFiles: [WaMessage] {
+        let q = vm.sharedMediaQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return vm.sharedMediaHistory.filter { msg in
+            let k = msg.mediaKind ?? ""
+            guard !k.isEmpty, k != "image", k != "video", k != "ptv", k != "sticker" else { return false }
+            if q.isEmpty { return true }
+            return (msg.mediaFileName ?? "").lowercased().contains(q)
+                || msg.bodyText.lowercased().contains(q)
+        }
+    }
+
+    private var filteredLinks: [SharedLinkEntry] {
+        let q = vm.sharedMediaQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        var results: [SharedLinkEntry] = []
+        for msg in vm.sharedMediaHistory {
+            let text = msg.bodyText
+            guard text.contains("http://") || text.contains("https://"), let detector else { continue }
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            for match in detector.matches(in: text, options: [], range: range) {
+                guard let url = match.url else { continue }
+                let str = url.absoluteString
+                if !q.isEmpty && !str.lowercased().contains(q) { continue }
+                results.append(SharedLinkEntry(
+                    id: "\(msg.id)-\(match.range.location)",
+                    urlString: str,
+                    host: url.host ?? str,
+                    senderName: msg.isFromMe ? "Anda" : msg.senderName,
+                    timestamp: msg.timestamp
+                ))
+            }
+        }
+        return results
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Label("Media, File & Tautan", systemImage: "photo.on.rectangle.angled")
+                    .font(.system(size: 15, weight: .semibold))
+                if let title = vm.selectedChat?.title {
+                    Text("· \(title)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if vm.isLoadingSharedMedia {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Button("Tutup") {
+                    vm.closeSharedMediaGallery()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Picker("", selection: $vm.sharedMediaTab) {
+                    Text("Media (\(filteredMedia.count))").tag("media")
+                    Text("File (\(filteredFiles.count))").tag("files")
+                    Text("Tautan (\(filteredLinks.count))").tag("links")
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 340)
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    TextField("Filter nama atau tautan...", text: $vm.sharedMediaQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+                .frame(width: 200)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            ScrollView {
+                if vm.sharedMediaTab == "media" {
+                    if filteredMedia.isEmpty {
+                        emptyState(icon: "photo.on.rectangle", text: "Belum ada foto atau video yang dibagikan.")
+                    } else {
+                        let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+                        LazyVGrid(columns: cols, spacing: 8) {
+                            ForEach(filteredMedia, id: \.id) { msg in
+                                SharedMediaThumbnailTile(vm: vm, msg: msg, size: 128)
+                            }
+                        }
+                        .padding(16)
+                    }
+                } else if vm.sharedMediaTab == "files" {
+                    if filteredFiles.isEmpty {
+                        emptyState(icon: "doc.on.doc", text: "Belum ada dokumen atau pesan suara.")
+                    } else {
+                        LazyVStack(spacing: 6) {
+                            ForEach(filteredFiles, id: \.id) { msg in
+                                SharedFileCompactRow(vm: vm, msg: msg)
+                            }
+                        }
+                        .padding(16)
+                    }
+                } else {
+                    if filteredLinks.isEmpty {
+                        emptyState(icon: "link", text: "Belum ada tautan yang dibagikan.")
+                    } else {
+                        LazyVStack(spacing: 6) {
+                            ForEach(filteredLinks) { item in
+                                HStack(spacing: 10) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.accentColor.opacity(0.14))
+                                            .frame(width: 30, height: 30)
+                                        Image(systemName: "link")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.host)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .lineLimit(1)
+                                        Text(item.urlString)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        Text("\(item.senderName) · \(KilatTheme.formatRelativeTimestamp(epochMs: item.timestamp))")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    Spacer()
+                                    Button("Salin") {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(item.urlString, forType: .string)
+                                        vm.infoToast = "Tautan disalin"
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+
+                                    Button("Buka") {
+                                        if let url = URL(string: item.urlString) {
+                                            NSWorkspace.shared.open(url)
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.mini)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.04)))
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+        }
+        .frame(width: 600, height: 500)
+        .onDisappear {
+            vm.closeSharedMediaGallery()
+        }
+    }
+
+    private func emptyState(icon: String, text: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 28))
+                .foregroundStyle(.tertiary)
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 80)
     }
 }

@@ -236,6 +236,12 @@ struct ConversationDetailView: View {
                     Label("Rangkum Hari Ini", systemImage: "sparkles")
                 }
 
+                Button {
+                    vm.openSharedMediaGallery(for: chat)
+                } label: {
+                    Label("Media, File & Tautan", systemImage: "photo.on.rectangle.angled")
+                }
+
                 Divider()
 
                 Button {

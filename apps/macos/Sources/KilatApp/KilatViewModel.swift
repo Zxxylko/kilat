@@ -228,6 +228,13 @@ final class KilatViewModel: ObservableObject {
     // Custom Contact Titles ("Girlfriend", "Boss", "Friend", etc.)
     @Published var contactTitles: [String: ContactTitleTag] = ContactTitleStore.load()
     @Published var isTitleEditorPresented: Bool = false
+
+    // Shared Media, Files & Links Gallery (loaded on-demand, freed on close)
+    @Published var isSharedMediaSheetPresented: Bool = false
+    @Published var sharedMediaHistory: [WaMessage] = []
+    @Published var isLoadingSharedMedia: Bool = false
+    @Published var sharedMediaTab: String = "media"
+    @Published var sharedMediaQuery: String = ""
     @Published var titleTargetJid: String = ""
     @Published var titleTargetName: String = ""
     @Published var draftContactTitle: String = ""
@@ -1267,6 +1274,53 @@ final class KilatViewModel: ObservableObject {
         } catch {
             errorBanner = error.localizedDescription
         }
+    }
+
+    func openMediaInDefaultApp(message: WaMessage) async {
+        guard let actor = backend, message.mediaKind != nil, !isAppLocked else { return }
+        do {
+            let bytes = try await actor.downloadWhatsappMedia(chatJid: message.chatJid, messageId: message.id)
+            guard !bytes.isEmpty else {
+                errorBanner = "File tidak tersedia atau kosong."
+                return
+            }
+            let rawName = (message.mediaFileName ?? "lampiran.bin")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: ":", with: "_")
+            let safeName = rawName.isEmpty ? "lampiran.bin" : rawName
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kilat-open", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(safeName)")
+            try await Task.detached(priority: .userInitiated) {
+                try bytes.write(to: dest, options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dest.path)
+            }.value
+            NSWorkspace.shared.open(dest)
+        } catch let err as KilatError {
+            errorBanner = err.userFacingMessage
+        } catch {
+            errorBanner = "Gagal membuka file: \(error.localizedDescription)"
+        }
+    }
+
+    func openSharedMediaGallery(for chat: WaChat) {
+        isSharedMediaSheetPresented = true
+        isLoadingSharedMedia = true
+        sharedMediaHistory = messages
+        let jid = chat.jid
+        Task {
+            defer { isLoadingSharedMedia = false }
+            guard let actor = backend, !isAppLocked else { return }
+            if let fetched = try? await actor.listWhatsappMessages(chatJid: jid, limit: 500) {
+                self.sharedMediaHistory = fetched.reversed()
+            }
+        }
+    }
+
+    func closeSharedMediaGallery() {
+        isSharedMediaSheetPresented = false
+        sharedMediaHistory = []
+        sharedMediaQuery = ""
     }
 
     func runGlobalFtsSearch(_ query: String) async {
