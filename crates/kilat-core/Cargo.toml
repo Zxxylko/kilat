@@ -15,6 +15,7 @@ path = "src/bin/uniffi-bindgen.rs"
 [features]
 default = ["self-hosted"]
 voip = ["whatsapp-rust/voip"]
+vendored-openssl = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 self-hosted = [
     "dep:kilat-proto",
     "dep:openmls",

@@ -1,4 +1,0 @@
-[env]
-OPENSSL_DIR = "/opt/homebrew/opt/openssl@3"
-# Kilat targets macOS 27 (Apple Silicon) exclusively; keep Rust/C objects aligned with the Swift app.
-MACOSX_DEPLOYMENT_TARGET = "27.0"

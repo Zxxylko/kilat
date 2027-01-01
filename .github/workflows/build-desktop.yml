@@ -1,4 +1,4 @@
-name: Build Kilat Desktop (Windows .exe, Linux, macOS)
+name: Build Kilat Desktop (Windows .exe & Linux)
 
 on:
   workflow_dispatch:
@@ -9,6 +9,9 @@ on:
       - 'crates/kilat-desktop/**'
       - '.github/workflows/build-desktop.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build-desktop:
     name: kilat-desktop (${{ matrix.os }})
@@ -18,13 +21,12 @@ jobs:
         include:
           - os: windows-latest
             artifact_name: Kilat-Windows-x64
+            release_file: Kilat-Windows-x64.exe
             bin_path: target/release/kilat-desktop.exe
           - os: ubuntu-latest
             artifact_name: Kilat-Linux-x64
+            release_file: Kilat-Linux-x64
             bin_path: target/release/kilat-desktop
-          - os: macos-latest
-            artifact_name: Kilat-macOS-arm64-core
-            bin_path: target/release/libkilat_core.dylib
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,20 +37,38 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libssl-dev cmake
 
+      - name: Ensure NASM & Perl on Windows (for static vendored OpenSSL)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build Kilat Desktop release binary
+        shell: bash
         run: |
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            cargo build --release -p kilat-core --no-default-features
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cargo build --release -p kilat-desktop --features vendored-openssl
           else
             cargo build --release -p kilat-desktop
           fi
-        shell: bash
+          cp "${{ matrix.bin_path }}" "${{ matrix.release_file }}"
+          ls -lh "${{ matrix.release_file }}"
 
       - name: Upload downloadable release artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.bin_path }}
+          path: ${{ matrix.release_file }}
+
+      - name: Publish binary to GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          gh release upload v1.0.0 "${{ matrix.release_file }}" --clobber

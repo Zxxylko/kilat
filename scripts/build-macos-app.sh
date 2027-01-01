@@ -6,6 +6,9 @@ cd "$ROOT_DIR"
 
 # Align all C, Rust, and Swift object files on macOS 27.0 (Apple Silicon).
 export MACOSX_DEPLOYMENT_TARGET="27.0"
+if [ -d "/opt/homebrew/opt/openssl@3" ]; then
+    export OPENSSL_DIR="/opt/homebrew/opt/openssl@3"
+fi
 
 echo "==> [1/5] Generating native Apple HIG AppIcon.icns..."
 mkdir -p apps/macos/Resources

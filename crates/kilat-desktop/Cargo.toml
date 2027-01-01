@@ -8,6 +8,9 @@ license.workspace = true
 name = "kilat-desktop"
 path = "src/main.rs"
 
+[features]
+vendored-openssl = ["kilat-core/vendored-openssl"]
+
 [dependencies]
 kilat-core = { path = "../kilat-core", default-features = false }
 axum.workspace = true
