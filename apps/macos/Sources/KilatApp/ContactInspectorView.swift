@@ -7,21 +7,21 @@ struct ContactInspectorView: View {
     @ObservedObject var vm: KilatViewModel
 
     private var sharedMediaMessages: [WaMessage] {
-        vm.messages.filter { $0.mediaKind != nil }
+        KilatViewModel.deduplicateMessages(vm.messages.filter { $0.mediaKind != nil }.reversed())
     }
 
     private var visualMediaMessages: [WaMessage] {
-        vm.messages.filter {
+        sharedMediaMessages.filter {
             let k = $0.mediaKind ?? ""
             return k == "image" || k == "video" || k == "ptv" || k == "sticker"
-        }.reversed()
+        }
     }
 
     private var documentMediaMessages: [WaMessage] {
-        vm.messages.filter {
+        sharedMediaMessages.filter {
             let k = $0.mediaKind ?? ""
             return !k.isEmpty && k != "image" && k != "video" && k != "ptv" && k != "sticker"
-        }.reversed()
+        }
     }
 
     var body: some View {
@@ -358,8 +358,10 @@ struct SharedMediaThumbnailTile: View {
             )
         }
         .buttonStyle(.plain)
-        .onAppear {
-            vm.requestImagePreview(for: msg)
+        .task(id: "\(msg.id)-\(vm.imageThumbnails[msg.id] == nil)") {
+            if vm.imageThumbnails[msg.id] == nil {
+                vm.requestImagePreview(for: msg, maxPixelSize: size <= 90 ? 200 : 260)
+            }
         }
         .contextMenu {
             Button {

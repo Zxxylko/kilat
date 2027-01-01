@@ -140,6 +140,7 @@ final class KilatViewModel: ObservableObject {
 
     // Bounded in-memory caches (RAM-light)
     @Published private(set) var imageThumbnails: [String: NSImage] = [:]
+    private var imageThumbnailOrder: [String] = []
     @Published private(set) var avatarImages: [String: NSImage] = [:]
     @Published var lightboxImage: NSImage?
     @Published var lightboxTitle: String = ""
@@ -403,6 +404,7 @@ final class KilatViewModel: ObservableObject {
         paletteQuery = ""
         globalSearchHits = []
         imageThumbnails.removeAll()
+        imageThumbnailOrder.removeAll()
         avatarImages.removeAll()
         fetchedAvatarJids.removeAll()
         unlockedLockedChatJids.removeAll()
@@ -510,6 +512,7 @@ final class KilatViewModel: ObservableObject {
             messages = []
             typingByChat = [:]
             imageThumbnails.removeAll()
+        imageThumbnailOrder.removeAll()
             avatarImages.removeAll()
             fetchedAvatarJids.removeAll()
             updateDockBadge(unreadTotal: 0)
@@ -893,7 +896,7 @@ final class KilatViewModel: ObservableObject {
         }
     }
 
-    func requestImagePreview(for msg: WaMessage) {
+    func requestImagePreview(for msg: WaMessage, maxPixelSize: Int = 360) {
         let kind = msg.mediaKind ?? ""
         guard !isAppLocked,
               kind == "image" || kind == "sticker" || kind == "video" || kind == "ptv",
@@ -902,7 +905,7 @@ final class KilatViewModel: ObservableObject {
         inFlightThumbnails.insert(msg.id)
         let chatJid = msg.chatJid
         let mid = msg.id
-        Task { await loadSandboxedThumbnail(chatJid: chatJid, messageId: mid, mediaKind: kind) }
+        Task { await loadSandboxedThumbnail(chatJid: chatJid, messageId: mid, mediaKind: kind, maxPixelSize: maxPixelSize) }
     }
 
     func openInAppVideoPlayer(for msg: WaMessage) async {
@@ -982,24 +985,48 @@ final class KilatViewModel: ObservableObject {
         }
     }
 
-    private func loadSandboxedThumbnail(chatJid: String, messageId: String, mediaKind: String = "image") async {
+    private func loadSandboxedThumbnail(chatJid: String, messageId: String, mediaKind: String = "image", maxPixelSize: Int = 360) async {
         defer { inFlightThumbnails.remove(messageId) }
         guard let actor = backend, !isAppLocked else { return }
         guard let data = try? await actor.downloadWhatsappMedia(chatJid: chatJid, messageId: messageId) else { return }
         let isVideo = mediaKind == "video" || mediaKind == "ptv"
         let image: NSImage?
         if isVideo {
-            image = await SandboxedImageDecoder.decodeVideoPoster(from: data, maxPixelSize: 360)
+            image = await SandboxedImageDecoder.decodeVideoPoster(from: data, maxPixelSize: maxPixelSize)
         } else {
             image = await Task.detached(priority: .utility) {
-                SandboxedImageDecoder.decodeThumbnail(from: data, maxPixelSize: 360)
+                SandboxedImageDecoder.decodeThumbnail(from: data, maxPixelSize: maxPixelSize)
             }.value
         }
         guard !isAppLocked, let image else { return }
-        if imageThumbnails.count > 12 {
-            imageThumbnails.removeAll(keepingCapacity: false)
+        if imageThumbnails[messageId] == nil {
+            imageThumbnailOrder.append(messageId)
         }
         imageThumbnails[messageId] = image
+        let cap = isSharedMediaSheetPresented ? 60 : 24
+        while imageThumbnailOrder.count > cap {
+            let oldest = imageThumbnailOrder.removeFirst()
+            imageThumbnails.removeValue(forKey: oldest)
+        }
+    }
+
+    static func deduplicateMessages(_ list: [WaMessage]) -> [WaMessage] {
+        var seenIds: Set<String> = []
+        var seenMediaFingerprints: Set<String> = []
+        var out: [WaMessage] = []
+        out.reserveCapacity(list.count)
+        for msg in list {
+            if !seenIds.insert(msg.id).inserted { continue }
+            if let kind = msg.mediaKind, !kind.isEmpty {
+                let bucket = msg.timestamp / 3000
+                let fp = "\(kind)|\(msg.mediaSize)|\(msg.mediaFileName ?? "")|\(msg.isFromMe)|\(bucket)"
+                if msg.mediaSize > 0, !seenMediaFingerprints.insert(fp).inserted {
+                    continue
+                }
+            }
+            out.append(msg)
+        }
+        return out
     }
 
     // MARK: - Messaging, Reply, Edit, Reaction, Delete, Media & Clipboard Paste
@@ -1394,13 +1421,13 @@ final class KilatViewModel: ObservableObject {
         galleryPreviewMessage = nil
         isSharedMediaSheetPresented = true
         isLoadingSharedMedia = true
-        sharedMediaHistory = messages.reversed()
+        sharedMediaHistory = Self.deduplicateMessages(messages.reversed())
         let jid = chat.jid
         Task {
             defer { isLoadingSharedMedia = false }
             guard let actor = backend, !isAppLocked else { return }
             if let fetched = try? await actor.listWhatsappMessages(chatJid: jid, limit: 500) {
-                self.sharedMediaHistory = fetched.reversed()
+                self.sharedMediaHistory = Self.deduplicateMessages(fetched.reversed())
             }
         }
     }
@@ -1412,6 +1439,10 @@ final class KilatViewModel: ObservableObject {
         galleryPreviewImage = nil
         galleryPreviewMessage = nil
         galleryErrorText = nil
+        while imageThumbnailOrder.count > 16 {
+            let oldest = imageThumbnailOrder.removeFirst()
+            imageThumbnails.removeValue(forKey: oldest)
+        }
     }
 
     func runGlobalFtsSearch(_ query: String) async {
