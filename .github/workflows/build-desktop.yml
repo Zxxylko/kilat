@@ -37,26 +37,37 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libssl-dev cmake
 
-      - name: Ensure NASM & Perl on Windows (for static vendored OpenSSL)
+      - name: Ensure Strawberry Perl & NASM on Windows (for static vendored OpenSSL)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          if (-not (Test-Path "C:\Strawberry\perl\bin\perl.exe")) {
+            choco install strawberryperl -y --no-progress
+          }
           if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
             choco install nasm -y --no-progress
-            echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
+          "C:\Strawberry\perl\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build Kilat Desktop release binary
+      - name: Build Kilat Desktop release binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Strawberry\perl\bin;C:\Program Files\NASM;" + $env:PATH
+          perl -v
+          cargo build --release -p kilat-desktop --features vendored-openssl
+          Copy-Item "${{ matrix.bin_path }}" "${{ matrix.release_file }}" -Force
+          Get-Item "${{ matrix.release_file }}"
+
+      - name: Build Kilat Desktop release binary (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cargo build --release -p kilat-desktop --features vendored-openssl
-          else
-            cargo build --release -p kilat-desktop
-          fi
+          cargo build --release -p kilat-desktop
           cp "${{ matrix.bin_path }}" "${{ matrix.release_file }}"
           ls -lh "${{ matrix.release_file }}"
 
