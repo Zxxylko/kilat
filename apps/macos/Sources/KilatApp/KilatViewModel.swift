@@ -235,6 +235,10 @@ final class KilatViewModel: ObservableObject {
     @Published var isLoadingSharedMedia: Bool = false
     @Published var sharedMediaTab: String = "media"
     @Published var sharedMediaQuery: String = ""
+    @Published var galleryPreviewImage: NSImage?
+    @Published var galleryPreviewMessage: WaMessage?
+    @Published var galleryPreviewLoading: Bool = false
+    @Published var galleryErrorText: String?
     @Published var titleTargetJid: String = ""
     @Published var titleTargetName: String = ""
     @Published var draftContactTitle: String = ""
@@ -1276,37 +1280,121 @@ final class KilatViewModel: ObservableObject {
         }
     }
 
+    private static func inferredExtension(for mime: String?, kind: String?) -> String {
+        let m = (mime ?? "").lowercased()
+        if m.contains("pdf") { return "pdf" }
+        if m.contains("wordprocessingml") { return "docx" }
+        if m.contains("msword") { return "doc" }
+        if m.contains("spreadsheetml") { return "xlsx" }
+        if m.contains("presentationml") { return "pptx" }
+        if m.contains("zip") { return "zip" }
+        if m.contains("png") { return "png" }
+        if m.contains("jpeg") || m.contains("jpg") { return "jpg" }
+        if m.contains("webp") { return "webp" }
+        if m.contains("mp4") { return "mp4" }
+        if m.contains("quicktime") { return "mov" }
+        if m.contains("ogg") || m.contains("opus") { return "ogg" }
+        if m.contains("mpeg") || m.contains("mp3") { return "mp3" }
+        if m.contains("audio/mp4") || m.contains("m4a") { return "m4a" }
+        if m.contains("text/plain") { return "txt" }
+        switch (kind ?? "").lowercased() {
+        case "image": return "jpg"
+        case "sticker": return "webp"
+        case "video", "ptv": return "mp4"
+        case "audio", "ptt": return "ogg"
+        default: return "bin"
+        }
+    }
+
     func openMediaInDefaultApp(message: WaMessage) async {
         guard let actor = backend, message.mediaKind != nil, !isAppLocked else { return }
+        galleryErrorText = nil
         do {
             let bytes = try await actor.downloadWhatsappMedia(chatJid: message.chatJid, messageId: message.id)
             guard !bytes.isEmpty else {
-                errorBanner = "File tidak tersedia atau kosong."
+                let msg = "File tidak tersedia di server WhatsApp atau kosong."
+                errorBanner = msg
+                galleryErrorText = msg
                 return
             }
-            let rawName = (message.mediaFileName ?? "lampiran.bin")
+            let ext = Self.inferredExtension(for: message.mediaMime, kind: message.mediaKind)
+            var rawName = (message.mediaFileName ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "/", with: "_")
                 .replacingOccurrences(of: ":", with: "_")
-            let safeName = rawName.isEmpty ? "lampiran.bin" : rawName
+            if rawName.isEmpty {
+                rawName = "kilat-media.\(ext)"
+            } else if !(rawName as NSString).pathExtension.isEmpty == false {
+                rawName = "\(rawName).\(ext)"
+            }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kilat-open", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let dest = dir.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(safeName)")
+            let dest = dir.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(rawName)")
             try await Task.detached(priority: .userInitiated) {
                 try bytes.write(to: dest, options: .atomic)
                 try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dest.path)
             }.value
-            NSWorkspace.shared.open(dest)
+            if !NSWorkspace.shared.open(dest) {
+                NSWorkspace.shared.activateFileViewerSelecting([dest])
+            }
         } catch let err as KilatError {
             errorBanner = err.userFacingMessage
+            galleryErrorText = err.userFacingMessage
         } catch {
-            errorBanner = "Gagal membuka file: \(error.localizedDescription)"
+            let msg = "Gagal membuka file: \(error.localizedDescription)"
+            errorBanner = msg
+            galleryErrorText = msg
+        }
+    }
+
+    func openSharedMediaItem(_ msg: WaMessage) async {
+        let kind = msg.mediaKind ?? ""
+        let isVideo = kind == "video" || kind == "ptv"
+        galleryErrorText = nil
+        if isSharedMediaSheetPresented {
+            if isVideo {
+                isSharedMediaSheetPresented = false
+                try? await Task.sleep(nanoseconds: 220_000_000)
+                await openInAppVideoPlayer(for: msg)
+                return
+            }
+            // Show instant inline lightbox overlay inside the gallery sheet (no sheet collision!)
+            galleryPreviewMessage = msg
+            galleryPreviewImage = imageThumbnails[msg.id]
+            galleryPreviewLoading = true
+            defer { galleryPreviewLoading = false }
+            guard let actor = backend, !isAppLocked else { return }
+            do {
+                let data = try await actor.downloadWhatsappMedia(chatJid: msg.chatJid, messageId: msg.id)
+                let full = await Task.detached(priority: .userInitiated) {
+                    SandboxedImageDecoder.decodeThumbnail(from: data, maxPixelSize: 1600)
+                }.value
+                if let full {
+                    galleryPreviewImage = full
+                } else if galleryPreviewImage == nil {
+                    galleryErrorText = "Format gambar tidak dapat ditampilkan."
+                }
+            } catch let err as KilatError {
+                galleryErrorText = err.userFacingMessage
+            } catch {
+                galleryErrorText = "Gagal memuat gambar: \(error.localizedDescription)"
+            }
+        } else {
+            if isVideo {
+                await openInAppVideoPlayer(for: msg)
+            } else {
+                await openImageLightbox(for: msg)
+            }
         }
     }
 
     func openSharedMediaGallery(for chat: WaChat) {
+        galleryErrorText = nil
+        galleryPreviewImage = nil
+        galleryPreviewMessage = nil
         isSharedMediaSheetPresented = true
         isLoadingSharedMedia = true
-        sharedMediaHistory = messages
+        sharedMediaHistory = messages.reversed()
         let jid = chat.jid
         Task {
             defer { isLoadingSharedMedia = false }
@@ -1321,6 +1409,9 @@ final class KilatViewModel: ObservableObject {
         isSharedMediaSheetPresented = false
         sharedMediaHistory = []
         sharedMediaQuery = ""
+        galleryPreviewImage = nil
+        galleryPreviewMessage = nil
+        galleryErrorText = nil
     }
 
     func runGlobalFtsSearch(_ query: String) async {

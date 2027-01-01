@@ -318,13 +318,7 @@ struct SharedMediaThumbnailTile: View {
 
     var body: some View {
         Button {
-            Task {
-                if isVideo {
-                    await vm.openInAppVideoPlayer(for: msg)
-                } else {
-                    await vm.openImageLightbox(for: msg)
-                }
-            }
+            Task { await vm.openSharedMediaItem(msg) }
         } label: {
             ZStack {
                 if let img = vm.imageThumbnails[msg.id] {
@@ -369,13 +363,7 @@ struct SharedMediaThumbnailTile: View {
         }
         .contextMenu {
             Button {
-                Task {
-                    if isVideo {
-                        await vm.openInAppVideoPlayer(for: msg)
-                    } else {
-                        await vm.openImageLightbox(for: msg)
-                    }
-                }
+                Task { await vm.openSharedMediaItem(msg) }
             } label: {
                 Label(isVideo ? "Putar Video" : "Lihat Ukuran Penuh", systemImage: isVideo ? "play.circle" : "arrow.up.left.and.arrow.down.right")
             }
@@ -509,31 +497,53 @@ struct SharedMediaGallerySheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Label("Media, File & Tautan", systemImage: "photo.on.rectangle.angled")
-                    .font(.system(size: 15, weight: .semibold))
-                if let title = vm.selectedChat?.title {
-                    Text("· \(title)")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        ZStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Label("Media, File & Tautan", systemImage: "photo.on.rectangle.angled")
+                        .font(.system(size: 15, weight: .semibold))
+                    if let title = vm.selectedChat?.title {
+                        Text("· \(title)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if vm.isLoadingSharedMedia {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Button("Tutup") {
+                        vm.closeSharedMediaGallery()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                Spacer()
-                if vm.isLoadingSharedMedia {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Button("Tutup") {
-                    vm.closeSharedMediaGallery()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
 
-            Divider()
+                if let err = vm.galleryErrorText, !err.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        Text(err)
+                            .font(.caption)
+                            .lineLimit(2)
+                        Spacer()
+                        Button {
+                            vm.galleryErrorText = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Color.red.opacity(0.12))
+                }
+
+                Divider()
 
             HStack(spacing: 10) {
                 Picker("", selection: $vm.sharedMediaTab) {
@@ -640,8 +650,63 @@ struct SharedMediaGallerySheet: View {
                     }
                 }
             }
+            }
+
+            if let previewMsg = vm.galleryPreviewMessage {
+                ZStack {
+                    Color.black.opacity(0.86)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            vm.galleryPreviewMessage = nil
+                            vm.galleryPreviewImage = nil
+                        }
+
+                    VStack(spacing: 12) {
+                        HStack {
+                            Text(previewMsg.mediaFileName ?? "Pratinjau Media")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Spacer()
+                            Button {
+                                Task { await vm.saveMediaToDisk(message: previewMsg) }
+                            } label: {
+                                Label("Simpan", systemImage: "arrow.down.circle")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button("Tutup") {
+                                vm.galleryPreviewMessage = nil
+                                vm.galleryPreviewImage = nil
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+
+                        Spacer()
+                        if let img = vm.galleryPreviewImage {
+                            Image(nsImage: img)
+                                .resizable()
+                                .scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.horizontal, 16)
+                        } else if vm.galleryPreviewLoading {
+                            ProgressView("Memuat gambar...")
+                                .foregroundStyle(.white)
+                        } else {
+                            Text("Gambar tidak tersedia.")
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                        Spacer()
+                    }
+                }
+            }
         }
-        .frame(width: 600, height: 500)
+        .frame(width: 620, height: 520)
         .onDisappear {
             vm.closeSharedMediaGallery()
         }
