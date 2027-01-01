@@ -231,6 +231,14 @@
   .menu-item.danger:hover { background: var(--danger); color: #fff; }
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.52); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 300; padding: 20px; }
   .modal-card { width: 100%; max-width: 520px; max-height: 82vh; overflow-y: auto; background: rgba(38,40,44,.96); backdrop-filter: blur(20px); border: 1px solid var(--divider); border-radius: 15px; padding: 18px; box-shadow: 0 18px 48px var(--shadow); animation: popIn .16s cubic-bezier(.22,1,.36,1); }
+  .modal-card.wide { max-width: 760px; padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: 80vh; }
+  .vault-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--divider); }
+  .vault-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--divider); flex-wrap: wrap; }
+  .vault-body { flex: 1; overflow-y: auto; padding: 14px 16px; min-height: 280px; }
+  .vault-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+  .vault-item { background: var(--surface); border: 1px solid var(--divider); border-radius: 11px; padding: 11px 12px; display: flex; flex-direction: column; gap: 5px; }
+  .vault-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--divider); background: rgba(0,0,0,.10); }
+  body.light .vault-foot { background: rgba(0,0,0,.025); }
   body.light .modal-card { background: rgba(255,255,255,.97); }
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: rgba(20,22,26,.92); backdrop-filter: blur(12px); color: #fff; padding: 8px 15px; border-radius: 999px; font-size: 12px; display: none; z-index: 400; box-shadow: 0 8px 22px rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.10); animation: popIn .16s cubic-bezier(.22,1,.36,1); }
   .media-box { position: relative; display: inline-block; }
@@ -547,14 +555,18 @@ function showMenu(x, y, items) {
 }
 document.addEventListener("click", e => { if (!e.target.closest("#contextMenu") && !e.target.closest("#composeMenuBtn") && !e.target.closest("#moreChatBtn")) closeMenu(); });
 
-function openModal(html, setupFn) {
+function openModal(html, setupFn, opts = {}) {
   const bg = document.getElementById("modalBg");
   const card = document.getElementById("modalCard");
+  card.classList.toggle("wide", !!opts.wide);
   card.innerHTML = html;
   bg.style.display = "flex";
   if (setupFn) setupFn(card);
 }
-function closeModal() { document.getElementById("modalBg").style.display = "none"; }
+function closeModal() {
+  document.getElementById("modalBg").style.display = "none";
+  document.getElementById("modalCard")?.classList.remove("wide");
+}
 document.getElementById("modalBg").addEventListener("click", e => { if (e.target.id === "modalBg") closeModal(); });
 
 function toggleTheme() {
@@ -2006,30 +2018,79 @@ async function sendMsg() {
 }
 
 async function openVault(filter = "all") {
-  activeView = "vault"; activeJid = null;
-  setInspectorVisible(false);
-  renderChats();
-  const items = await api("/api/vault?filter=" + encodeURIComponent(filter));
-  const main = document.getElementById("mainArea");
-  main.innerHTML = `<header class="chat-head">
-      <div style="display:flex;align-items:center;gap:10px">
-        <button class="secondary" onclick="activeView='home';renderHome()">← Kembali</button>
-        <strong>Safe Vault Suite (${items.length})</strong>
+  let curFilter = filter;
+  let q = "";
+  let items = [];
+  const LABELS = { all: "Semua", deleted: "Dihapus", edited: "Diedit", evidence: "Bukti" };
+  const shieldSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`;
+
+  openModal(`
+    <div class="vault-head">
+      <div style="display:flex;align-items:center;gap:8px">
+        ${shieldSvg}
+        <strong style="font-size:14.5px">Safe Vault Suite</strong>
+        <span id="vlCount" class="hint"></span>
       </div>
-      <div style="display:flex;gap:6px;align-items:center">
-        ${["all","deleted","edited","evidence"].map(f => `<button class="pill-btn ${filter===f?"active":""}" onclick="openVault('${f}')">${f}</button>`).join("")}
-        <button class="secondary" id="exportVaultBtn">Ekspor .txt</button>
-        <button class="secondary" onclick="pruneVault()">Bersihkan &gt;30hr</button>
+      <button class="secondary" onclick="closeModal()">Tutup</button>
+    </div>
+    <div class="vault-toolbar">
+      <div style="display:flex;gap:5px">
+        ${["all","deleted","edited","evidence"].map(f => `<button class="pill-btn ${curFilter===f?"active":""}" data-vf="${f}">${LABELS[f]}</button>`).join("")}
       </div>
-    </header>
-    <div style="padding:16px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px">
-      ${items.length === 0 ? `<div class="empty">Belum ada item di Safe Vault.</div>` :
-        items.map(v => `<div style="background:var(--inspector);border:1px solid var(--divider);border-radius:12px;padding:12px">
-          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><strong>${esc(v.chat_title)}</strong><span style="color:var(--amber)">${esc(v.tag || v.kind)}</span></div>
-          <div class="hint">${esc(v.original_text || v.current_text)}</div>
-        </div>`).join("")}
-    </div>`;
-  document.getElementById("exportVaultBtn").onclick = () => exportVaultTxt(items);
+      <input id="vlSearch" class="field-inp" placeholder="Cari di Safe Vault..." style="width:210px;padding:5px 10px;font-size:12px" />
+    </div>
+    <div id="vlBody" class="vault-body"><div class="empty">Memuat brankas lokal...</div></div>
+    <div class="vault-foot">
+      <span class="hint">Terenkripsi SQLCipher AES-256 · 100% lokal</span>
+      <div style="display:flex;gap:7px">
+        <button class="secondary" id="vlPrune">Bersihkan &gt;30 hr</button>
+        <button class="primary" id="vlExport">Ekspor .txt</button>
+      </div>
+    </div>`, async card => {
+    const body = card.querySelector("#vlBody");
+    const cnt = card.querySelector("#vlCount");
+    async function load() {
+      body.innerHTML = `<div class="empty">Memuat brankas lokal...</div>`;
+      try {
+        items = await api("/api/vault?filter=" + encodeURIComponent(curFilter) + "&q=" + encodeURIComponent(q));
+      } catch (e) {
+        body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return;
+      }
+      cnt.textContent = `(${items.length})`;
+      if (!items.length) {
+        body.innerHTML = `<div class="empty">Belum ada item di kategori ${esc(LABELS[curFilter] || curFilter)}.</div>`;
+        return;
+      }
+      body.innerHTML = `<div class="vault-grid">${items.map(v => {
+        const badgeColor = v.kind === "deleted" ? "var(--danger)" : (v.kind === "edited" ? "var(--amber)" : "var(--accent)");
+        return `<div class="vault-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">
+            <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(v.chat_title)}</strong>
+            <span style="font-size:10px;font-weight:600;padding:1.5px 6px;border-radius:999px;background:rgba(255,255,255,.07);color:${badgeColor};flex-shrink:0">${esc(v.tag || v.kind)}</span>
+          </div>
+          <div style="font-size:12.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word">${esc(v.original_text || v.current_text)}</div>
+          <div class="hint" style="margin-top:2px">${fmtTime(v.timestamp)}</div>
+        </div>`;
+      }).join("")}</div>`;
+    }
+    card.querySelectorAll("[data-vf]").forEach(b => b.onclick = () => {
+      curFilter = b.getAttribute("data-vf");
+      card.querySelectorAll("[data-vf]").forEach(x => x.classList.toggle("active", x === b));
+      load();
+    });
+    let st;
+    card.querySelector("#vlSearch").oninput = e => {
+      clearTimeout(st);
+      st = setTimeout(() => { q = e.target.value.trim(); load(); }, 180);
+    };
+    card.querySelector("#vlExport").onclick = () => exportVaultTxt(items);
+    card.querySelector("#vlPrune").onclick = async () => {
+      await api("/api/tool-action", { method: "POST", body: JSON.stringify({ action: "prune_vault" }) });
+      toast("Item lama (>30 hari) dibersihkan");
+      load();
+    };
+    await load();
+  }, { wide: true });
 }
 
 async function pruneVault() {
