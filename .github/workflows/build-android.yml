@@ -54,11 +54,15 @@ jobs:
 
       - name: Generate Kotlin UniFFI bindings
         run: |
+          rm -rf apps/android/app/src/main/java/uniffi
+          test -f apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so
           cargo run --release -p kilat-core --no-default-features --bin uniffi-bindgen -- \
             generate \
-            --library target/aarch64-linux-android/release/libkilat_core.so \
+            --library apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so \
             --language kotlin \
             --out-dir apps/android/app/src/main/java
+          test -f apps/android/app/src/main/java/uniffi/kilat_core/kilat_core.kt
+          ls -lh apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so apps/android/app/src/main/java/uniffi/kilat_core/kilat_core.kt
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
