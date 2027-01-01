@@ -1,0 +1,25 @@
+[package]
+name = "kilat-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "kilat-cli"
+path = "src/main.rs"
+
+[dependencies]
+kilat-proto.workspace = true
+kilat-core.workspace = true
+tokio.workspace = true
+clap.workspace = true
+hex.workspace = true
+zeroize.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+kilat-server.workspace = true
+rusqlite.workspace = true
+tempfile = "3.14"

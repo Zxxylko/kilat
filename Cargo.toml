@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/kilat-proto",
+    "crates/kilat-server",
+    "crates/kilat-core",
+    "crates/kilat-cli",
+    "crates/kilat-desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+kilat-proto = { path = "crates/kilat-proto" }
+kilat-core = { path = "crates/kilat-core" }
+kilat-server = { path = "crates/kilat-server" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+hex = "0.4"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+thiserror = "2.0"
+tokio = { version = "1.42", features = ["full"] }
+futures-util = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
+clap = { version = "4.5", features = ["derive"] }
+
+# Server & Networking (TLS 1.3 via rustls)
+axum = { version = "0.7", features = ["ws"] }
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2.2"
+
+# Storage (SQLCipher AES-256 + FTS5) & macOS Keychain
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher", "backup"] }
+security-framework = "2.11"
+
+# Audited Cryptography (OpenMLS RFC 9420, AES-256-GCM, Ed25519, Argon2id, Zeroize)
+openmls = "0.6"
+openmls_rust_crypto = "0.3"
+openmls_memory_storage = "0.3"
+openmls_basic_credential = { version = "0.3", features = ["clonable"] }
+openmls_traits = "0.3"
+tls_codec = "0.4"
+aes-gcm = "0.10"
+ed25519-dalek = { version = "2.1", features = ["rand_core", "zeroize"] }
+sha2 = "0.10"
+rand = "0.8"
+argon2 = "0.5"
+zeroize = { version = "1.8", features = ["derive"] }
+
+# FFI Bridge for macOS SwiftUI (Milestone M1-ready)
+uniffi = { version = "0.28", features = ["cli"] }
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

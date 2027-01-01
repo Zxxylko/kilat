@@ -1,0 +1,54 @@
+name: Build Kilat Desktop (Windows .exe, Linux, macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'crates/kilat-core/**'
+      - 'crates/kilat-desktop/**'
+      - '.github/workflows/build-desktop.yml'
+
+jobs:
+  build-desktop:
+    name: kilat-desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: Kilat-Windows-x64
+            bin_path: target/release/kilat-desktop.exe
+          - os: ubuntu-latest
+            artifact_name: Kilat-Linux-x64
+            bin_path: target/release/kilat-desktop
+          - os: macos-latest
+            artifact_name: Kilat-macOS-arm64-core
+            bin_path: target/release/libkilat_core.dylib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev cmake
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Kilat Desktop release binary
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            cargo build --release -p kilat-core --no-default-features
+          else
+            cargo build --release -p kilat-desktop
+          fi
+        shell: bash
+
+      - name: Upload downloadable release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.bin_path }}

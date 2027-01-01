@@ -1,0 +1,19 @@
+[package]
+name = "kilat-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "kilat-desktop"
+path = "src/main.rs"
+
+[dependencies]
+kilat-core = { path = "../kilat-core", default-features = false }
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+hex.workspace = true
+subtle = "2.6"

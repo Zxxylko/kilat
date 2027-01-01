@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kilat</title>
+<style>
+  :root {
+    --bg: #111317; --panel: #191c22; --border: #282c34;
+    --text: #eef1f6; --muted: #939aa8; --accent: #2f7df6; --pink: #ec4899;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: flex; overflow: hidden; }
+  aside { width: 300px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  header { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  input, button { background: #232730; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  button.pink { background: rgba(236,72,153,.16); border-color: rgba(236,72,153,.4); color: #f472b6; }
+  #chatList { flex: 1; overflow-y: auto; }
+  .chat-item { padding: 10px 14px; border-bottom: 1px solid #20242c; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .chat-item:hover, .chat-item.active { background: #232833; }
+  .chat-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .badge { background: var(--accent); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 999px; align-self: center; }
+  #timeline { flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; }
+  .row.me { justify-content: flex-end; }
+  .bubble { max-width: 68%; padding: 8px 12px; border-radius: 14px; font-size: 13.5px; line-height: 1.4; background: #242934; }
+  .row.me .bubble { background: var(--accent); color: #fff; }
+  .kilat-card { background: rgba(236,72,153,.12) !important; border: 1px solid rgba(236,72,153,.35); color: var(--text) !important; }
+  .ts { font-size: 10px; opacity: .7; margin-top: 3px; }
+  #composer { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+  #composer input { flex: 1; }
+  #pairBox { max-width: 420px; margin: auto; padding: 24px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; text-align: center; }
+  .pair-code { font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 12px 0; color: #60a5fa; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #242934; color: var(--muted); }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <div>
+      <div style="font-weight:700;font-size:15px">Kilat</div>
+      <div id="statusText" style="font-size:11px;color:var(--muted)">Menghubungkan...</div>
+    </div>
+    <button onclick="openVault()" title="Safe Vault">Vault</button>
+  </header>
+  <div style="padding:8px 10px"><input id="searchBox" placeholder="Cari chat..." style="width:100%" oninput="renderChats()" /></div>
+  <div id="chatList"></div>
+</aside>
+
+<main id="mainArea">
+  <div id="pairBox">
+    <h3 style="margin-top:0">Tautkan WhatsApp di Kilat</h3>
+    <p style="font-size:12.5px;color:var(--muted)">Masukkan nomor WhatsApp (mis. 62812...) untuk mendapatkan kode tautan 8 digit. Buka WhatsApp di HP &rarr; Perangkat Tertaut &rarr; Tautkan dengan nomor telepon.</p>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <input id="phoneInput" placeholder="62812xxxxxxxx" style="flex:1" />
+      <button class="primary" onclick="requestPair()">Minta Kode</button>
+    </div>
+    <div id="pairCodeOut" class="pair-code"></div>
+    <div id="pairErr" style="font-size:12px;color:#f87171"></div>
+  </div>
+</main>
+
+<script>
+const TOKEN = "__KILAT_SESSION_TOKEN__";
+let chats = [];
+let activeJid = null;
+let activeTitle = "";
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ "X-Kilat-Token": TOKEN, "Content-Type": "application/json" }, opts.headers || {});
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  if (!res.ok) throw new Error(await res.text());
+  const ct = res.headers.get("content-type") || "";
+  return ct.includes("application/json") ? res.json() : res.text();
+}
+
+function friendly(raw) {
+  if (!raw) return "Percakapan E2EE";
+  const t = raw.trim();
+  if (!t.startsWith("[KILAT:") || !t.endsWith("]")) return raw;
+  const p = t.slice(7, -1).split("|");
+  if (p[0] === "MOOD") return "Mood: " + (p[2] || "Aktif");
+  if (p[0] === "EVENT") return "Tanggal: " + (p[1] || "Momen") + " (" + (p[2] || "") + ")";
+  if (p[0] === "BUCKET") return p[1] === "ADD" ? "Bucket List: " + (p[3] || "") : "Bucket List diperbarui";
+  if (p[0] === "PING") return "Thinking of you";
+  if (p[0] === "SNAP_REQ") return "Permintaan Live Snap";
+  return "Kilat Sync";
+}
+
+function fmtTime(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+}
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+async function requestPair() {
+  const phone = document.getElementById("phoneInput").value.trim();
+  document.getElementById("pairErr").textContent = "";
+  try {
+    const s = await api("/api/pair", { method: "POST", body: JSON.stringify({ phone }) });
+    document.getElementById("pairCodeOut").textContent = s.pair_code || "Menunggu kode...";
+  } catch (e) {
+    document.getElementById("pairErr").textContent = e.message;
+  }
+}
+
+function renderChats() {
+  const q = (document.getElementById("searchBox").value || "").toLowerCase();
+  const el = document.getElementById("chatList");
+  const list = chats.filter(c => !q || c.title.toLowerCase().includes(q) || (c.last_preview || "").toLowerCase().includes(q));
+  el.innerHTML = list.map(c => `
+    <div class="chat-item ${c.jid === activeJid ? "active" : ""}" onclick="selectChat('${esc(c.jid)}','${esc(c.title)}')">
+      <div style="min-width:0;flex:1">
+        <div class="chat-title">${c.pinned ? "[Pin] " : ""}${esc(c.title)}</div>
+        <div class="chat-sub">${esc(friendly(c.last_preview))}</div>
+      </div>
+      ${c.unread_count > 0 ? `<span class="badge">${c.unread_count}</span>` : ""}
+    </div>`).join("");
+}
+
+async function selectChat(jid, title) {
+  activeJid = jid;
+  activeTitle = title;
+  renderChats();
+  const main = document.getElementById("mainArea");
+  main.innerHTML = `
+    <header>
+      <div>
+        <div style="font-weight:600;font-size:14.5px">${esc(title)}</div>
+        <div id="trustLine" style="font-size:11.5px;color:var(--muted)">Cyber Shield: memuat...</div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="pink" onclick="sendToken('[KILAT:PING]')">Ping</button>
+        <button class="pink" onclick="sendMood()">Mood</button>
+        <button onclick="togglePin()">Pin</button>
+      </div>
+    </header>
+    <div id="timeline"></div>
+    <div id="composer">
+      <input id="msgInput" placeholder="Tulis pesan..." onkeydown="if(event.key==='Enter')sendMsg()" />
+      <button class="primary" onclick="sendMsg()">Kirim</button>
+    </div>`;
+  await loadMessages();
+  try {
+    const tr = await api("/api/trust?jid=" + encodeURIComponent(jid));
+    document.getElementById("trustLine").textContent = "Cyber Shield: " + tr.score + "/100 (" + tr.level + ")";
+  } catch (_) {}
+}
+
+async function loadMessages() {
+  if (!activeJid) return;
+  const msgs = await api("/api/messages?jid=" + encodeURIComponent(activeJid));
+  const tl = document.getElementById("timeline");
+  if (!tl) return;
+  tl.innerHTML = msgs.map(m => {
+    const raw = m.deleted_original_body || m.body_text;
+    const isKilat = raw.trim().startsWith("[KILAT:") && raw.trim().endsWith("]");
+    return `<div class="row ${m.is_from_me ? "me" : ""}">
+      <div class="bubble ${isKilat ? "kilat-card" : ""}">
+        ${m.deleted_original_body ? `<div style="font-size:10px;color:#fbbf24;font-weight:600">Anti-Delete Vault</div>` : ""}
+        <div>${esc(isKilat ? friendly(raw) : raw)}</div>
+        <div class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}</div>
+      </div>
+    </div>`;
+  }).join("");
+  tl.scrollTop = tl.scrollHeight;
+}
+
+async function sendMsg() {
+  const inp = document.getElementById("msgInput");
+  const body = (inp.value || "").trim();
+  if (!body || !activeJid) return;
+  inp.value = "";
+  await api("/api/send", { method: "POST", body: JSON.stringify({ jid: activeJid, body }) });
+  await loadMessages();
+  await refreshAll();
+}
+
+async function sendToken(token) {
+  if (!activeJid) return;
+  await api("/api/send", { method: "POST", body: JSON.stringify({ jid: activeJid, body: token }) });
+  await loadMessages();
+}
+
+async function sendMood() {
+  const text = prompt("Tulis mood singkat (mis. Lagi kerja / Kangen):");
+  if (!text) return;
+  const exp = Date.now() + 6 * 3600 * 1000;
+  await sendToken("[KILAT:MOOD|sparkles|" + text.replace(/\|/g, " ") + "|" + exp + "]");
+}
+
+async function togglePin() {
+  if (!activeJid) return;
+  const cur = chats.find(c => c.jid === activeJid);
+  await api("/api/pin", { method: "POST", body: JSON.stringify({ jid: activeJid, pinned: !(cur && cur.pinned) }) });
+  await refreshAll();
+}
+
+async function openVault() {
+  const items = await api("/api/vault");
+  const main = document.getElementById("mainArea");
+  main.innerHTML = `<header><strong>Safe Vault (SQLCipher)</strong><span class="pill">${items.length} item</span></header>
+    <div style="padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
+      ${items.length === 0 ? `<div style="color:var(--muted);font-size:13px">Belum ada item di Safe Vault.</div>` :
+        items.map(v => `<div class="bubble" style="max-width:100%"><strong>${esc(v.chat_title)} · ${esc(v.tag)}</strong><div>${esc(v.original_text || v.current_text)}</div></div>`).join("")}
+    </div>`;
+}
+
+async function refreshAll() {
+  try {
+    const s = await api("/api/status");
+    document.getElementById("statusText").textContent = s.phase === "connected" ? "Terhubung (E2EE)" : s.phase;
+    if (s.pair_code && document.getElementById("pairCodeOut")) {
+      document.getElementById("pairCodeOut").textContent = s.pair_code;
+    }
+    chats = await api("/api/chats");
+    renderChats();
+    if (activeJid) await loadMessages();
+  } catch (_) {}
+}
+
+refreshAll();
+setInterval(refreshAll, 3000);
+</script>
+</body>
+</html>

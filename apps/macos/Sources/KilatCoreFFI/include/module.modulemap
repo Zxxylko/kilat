@@ -1,0 +1,4 @@
+module kilat_coreFFI {
+    header "kilat_coreFFI.h"
+    export *
+}

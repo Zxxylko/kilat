@@ -1,0 +1,36 @@
+[package]
+name = "kilat-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "kilat_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kilat-server"
+path = "src/main.rs"
+
+[dependencies]
+kilat-proto.workspace = true
+axum.workspace = true
+axum-server.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+rand.workspace = true
+hex.workspace = true
+base64.workspace = true
+ed25519-dalek.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+zeroize.workspace = true

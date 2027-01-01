@@ -1,0 +1,20 @@
+feature,area,priority,original,clone,notes
+Registration & device keypair generation,auth,must,yes,yes,Done (S01): OnboardingView + Ed25519 + 12 OpenMLS KeyPackages + macOS Keychain
+1-on-1 E2EE text messaging (MLS),messaging,must,yes,yes,Done (S03): OpenMLS RFC 9420 verified between Kilat.app & kilat-cli
+Realtime delivery & offline queue,sync,must,yes,yes,Done: WebSocket relay + SQLCipher offline_outbox + NSWorkspace wake sync
+Delivery status indicators (queued/sent/delivered/read),messaging,must,yes,yes,Done (S03): Encrypted MLS receipts & SF Symbol status badges
+Encrypted local storage at rest,security,must,yes,yes,Done: SQLCipher AES-256 + macOS Keychain master key (sqlite3 blocked)
+macOS native clean Split View UI,ui,must,yes,yes,Done (S02+S03): SwiftUI NavigationSplitView + vibrancy + SF Pro + Light/Dark
+Zero-telemetry self-hosted relay server,infra,must,no,yes,Done: single 4.2 MB Rust axum + rustls TLS 1.3 + SQLite WAL binary
+Encrypted media & file attachments,media,should,yes,yes,Done (S06): Client-side AES-256-GCM drag-and-drop + sandboxed ImageIO preview
+Safety number & QR verification,security,should,yes,yes,Done (S04): 60-digit fingerprint + CoreImage QR + key-change warning banner
+Touch ID / password app lock,security,should,yes,yes,Done (S07): LocalAuthentication Touch ID / password + Cmd+Shift+L + sleep lock
+Command Palette (Cmd+K),ui,should,no,yes,Done (S08): Cmd+K quick switcher + actions + instant FTS5 search
+Offline full-text search (FTS5),search,should,yes,yes,Done: SQLite FTS5 inside SQLCipher (<100 ms over 10k messages)
+Group E2EE chat (MLS),groups,should,yes,yes,Done (S05): Multi-member OpenMLS groups + monotonic server commit_seq
+Disappearing messages per chat,privacy,should,yes,yes,Done (S07): Per-chat timer (Off/30s/1h/24h/7d) + auto FTS5 cleanup
+Encrypted backup export/import,backup,could,yes,yes,Done: Argon2id + AES-256-GCM (.klbk) export sheet in Kilat.app
+Multi-device pairing,sync,could,yes,no,Deferred after v1 personal MVP
+Voice/Video calls (WebRTC E2EE),calls,could,yes,skip,Out of scope for v1 personal MVP (PRD Non-Goal)
+Status/Stories & Channels,social,could,yes,skip,Out of scope for lean messenger (PRD Non-Goal)
+WhatsApp private protocol bridge,interop,could,no,skip,Forbidden: clean-room independent app (PRD Non-Goal)

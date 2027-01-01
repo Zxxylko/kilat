@@ -1,0 +1,78 @@
+[package]
+name = "kilat-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "kilat_core"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[features]
+default = ["self-hosted"]
+voip = ["whatsapp-rust/voip"]
+self-hosted = [
+    "dep:kilat-proto",
+    "dep:openmls",
+    "dep:openmls_rust_crypto",
+    "dep:openmls_memory_storage",
+    "dep:openmls_basic_credential",
+    "dep:openmls_traits",
+    "dep:tls_codec",
+    "dep:aes-gcm",
+    "dep:ed25519-dalek",
+    "dep:argon2",
+    "dep:reqwest",
+    "dep:tokio-tungstenite",
+    "dep:rustls",
+    "dep:webpki-roots",
+    "dep:base64",
+    "dep:url",
+]
+
+[dependencies]
+# Core WhatsApp Multi-Device + SQLCipher + Keychain + Local API/Webhook + UniFFI
+rand.workspace = true
+zeroize.workspace = true
+rusqlite.workspace = true
+tokio.workspace = true
+axum.workspace = true
+futures-util.workspace = true
+hmac = "0.12"
+sha2.workspace = true
+subtle = "2.6"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uniffi.workspace = true
+diesel = { version = "2.4", default-features = false, features = ["sqlite"] }
+whatsapp-rust = { version = "0.9.0", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "ring"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework.workspace = true
+
+# Optional Self-Hosted OpenMLS Relay backend (disabled for lightweight Kilat.app)
+kilat-proto = { workspace = true, optional = true }
+openmls = { workspace = true, optional = true }
+openmls_rust_crypto = { workspace = true, optional = true }
+openmls_memory_storage = { workspace = true, optional = true }
+openmls_basic_credential = { workspace = true, optional = true }
+openmls_traits = { workspace = true, optional = true }
+tls_codec = { workspace = true, optional = true }
+aes-gcm = { workspace = true, optional = true }
+ed25519-dalek = { workspace = true, optional = true }
+argon2 = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+webpki-roots = { version = "0.26", optional = true }
+base64 = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
