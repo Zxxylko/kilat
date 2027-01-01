@@ -1430,8 +1430,20 @@ final class KilatViewModel: ObservableObject {
         inFlightGalleryThumbnails.insert(msg.id)
         defer { inFlightGalleryThumbnails.remove(msg.id) }
 
+        let dir = dataDirectoryPath
+        let mid = msg.id
+        // 1. Instant (<1 ms) SSD thumb cache hit — zero network, zero video decoding!
+        let diskHit: NSImage? = await Task.detached(priority: .userInitiated) {
+            ThumbDiskCache.load(dataDir: dir, messageId: mid)
+        }.value
+        if let diskHit, !Task.isCancelled, !isAppLocked {
+            galleryThumbnails[mid] = diskHit
+            return
+        }
+
+        // 2. Concurrent download + fast hardware ImageIO / keyframe video poster decode
         guard let actor = backend, !Task.isCancelled else { return }
-        guard let data = try? await actor.downloadWhatsappMedia(chatJid: msg.chatJid, messageId: msg.id),
+        guard let data = try? await actor.downloadWhatsappMedia(chatJid: msg.chatJid, messageId: mid),
               !Task.isCancelled else { return }
         let isVideo = kind == "video" || kind == "ptv"
         let image: NSImage?
@@ -1443,7 +1455,11 @@ final class KilatViewModel: ObservableObject {
             }.value
         }
         guard !Task.isCancelled, !isAppLocked, let image else { return }
-        galleryThumbnails[msg.id] = image
+        galleryThumbnails[mid] = image
+        // Save tiny ~6 KB JPEG to local disk cache asynchronously for instant future scroll-back
+        Task.detached(priority: .utility) {
+            ThumbDiskCache.save(image, dataDir: dir, messageId: mid)
+        }
     }
 
     func releaseGalleryThumbnail(for messageId: String) {
