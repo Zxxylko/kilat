@@ -414,7 +414,7 @@ private fun KilatAndroidApp(dataDir: String) {
                 scope.launch {
                     val res = withContext(Dispatchers.IO) {
                         runCatching {
-                            activeClient.revokeWhatsappMessage(currentChat.jid, msg.id, true)
+                            activeClient.revokeWhatsappMessage(currentChat.jid, msg.id)
                             activeClient.listWhatsappMessages(currentChat.jid, 60U, null)
                         }
                     }
