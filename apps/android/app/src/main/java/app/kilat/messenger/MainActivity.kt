@@ -593,6 +593,18 @@ private fun PairingScreen(
                         StepLine("1", "Masukkan nomor WhatsApp Anda lalu tekan Minta Kode.")
                         StepLine("2", "Salin kode 8 digit yang muncul di bawah.")
                         StepLine("3", "Buka WhatsApp → titik tiga (⋮) → Perangkat Tertaut → Tautkan dengan nomor telepon.")
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Tips: Jika gagal / lama menghubungkan di HP yang sama, buka Kilat & WhatsApp berdampingan (Split Screen) atau atur Baterai Kilat → Tidak dibatasi agar koneksi tidak dibekukan Android saat Anda berpindah aplikasi.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
 
                         HorizontalDivider()
 

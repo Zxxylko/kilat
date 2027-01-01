@@ -520,11 +520,19 @@ impl WhatsAppEngine {
             if !force_restart {
                 if let Some(ref raw_phone) = pair_phone {
                     let cleaned = normalize_phone_digits(raw_phone)?;
-                    let current_phase = self.snapshot().phase;
+                    let snap = self.snapshot();
+                    // Keep the live socket & active pair code intact so tapping again does not abort
+                    // an in-progress phone handshake or trigger WhatsApp 400 rate-limiting.
+                    if snap.phase == "pair_code_ready"
+                        && snap.pair_code.is_some()
+                        && snap.pair_code_expires_at_ms > now_ms() + 15_000
+                    {
+                        return Ok(snap);
+                    }
                     // Only reuse the live socket when the Noise handshake has already reached qr_ready.
                     // Otherwise, restart cleanly with `with_pair_code` so whatsapp-rust sends the code
                     // immediately after handshake completes.
-                    if current_phase == "qr_ready" {
+                    if snap.phase == "qr_ready" {
                         match existing
                             .client
                             .pair_with_code(PairCodeOptions {
@@ -584,7 +592,11 @@ impl WhatsAppEngine {
             .with_device_props(
                 DevicePropsOverride::new()
                     .with_os(platform_device_label())
-                    .with_platform_type(PlatformType::DESKTOP),
+                    .with_platform_type(if cfg!(target_os = "android") {
+                        PlatformType::CHROME
+                    } else {
+                        PlatformType::DESKTOP
+                    }),
             )
             .on_event(move |event, client| {
                 let eng = Arc::clone(&engine);
