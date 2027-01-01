@@ -90,29 +90,39 @@
   .footer-icons { display: flex; align-items: center; gap: 2px; }
 
   /* Top Header & Chat Area */
-  header.chat-head { height: 54px; padding: 0 14px; background: var(--header); border-bottom: 1px solid var(--divider); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+  header.chat-head { height: 54px; padding: 0 14px; background: rgba(37,38,41,.86); backdrop-filter: blur(18px) saturate(160%); border-bottom: 1px solid var(--divider); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+  body.light header.chat-head { background: rgba(247,248,250,.88); }
   .head-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
   .head-sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
   .head-actions { display: flex; align-items: center; gap: 3px; }
   .ghost-pill { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: rgba(168,85,247,.18); color: #c084fc; border: 1px solid rgba(168,85,247,.32); }
 
   #inChatSearch { display: none; padding: 7px 16px; background: var(--header); border-bottom: 1px solid var(--divider); gap: 8px; align-items: center; }
-  #timeline { flex: 1; overflow-y: auto; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 8px; user-select: text; position: relative; }
+  #timeline { flex: 1; overflow-y: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 7px; user-select: text; position: relative; scroll-behavior: smooth; }
   .row { display: flex; position: relative; }
   .row.me { justify-content: flex-end; }
-  .row.grouped { margin-top: -5px; }
-  .msg-wrap { display: flex; flex-direction: column; max-width: 540px; position: relative; }
+  .row.grouped { margin-top: -4px; }
+  .msg-wrap { display: flex; flex-direction: column; align-items: flex-start; max-width: min(72%, 520px); min-width: 0; position: relative; }
   .row.me .msg-wrap { align-items: flex-end; }
-  .bubble { padding: 8px 13px; border-radius: 17px; font-size: 13.5px; line-height: 1.44; background: var(--in-bubble); word-break: break-word; position: relative; white-space: pre-wrap; }
-  .row.me .bubble { background: var(--accent-bubble); color: #fff; }
-  .row.grouped .bubble { border-top-left-radius: 7px; }
-  .row.me.grouped .bubble { border-top-left-radius: 17px; border-top-right-radius: 7px; }
-  .bubble.borderless { background: transparent !important; padding: 0 !important; }
+  .bubble { display: inline-flex; flex-direction: column; width: fit-content; max-width: 100%; padding: 7px 12px; border-radius: 17px; font-size: 13.5px; line-height: 1.4; background: var(--in-bubble); word-break: break-word; position: relative; box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .14s cubic-bezier(.22,1,.36,1); }
+  .row.me .bubble { background: linear-gradient(180deg, #1f74e6 0%, #1662c9 100%); color: #fff; }
+  body.light .bubble { box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .row.grouped .bubble { border-top-left-radius: 6px; }
+  .row.me.grouped .bubble { border-top-left-radius: 17px; border-top-right-radius: 6px; }
+  .bubble.borderless { background: transparent !important; padding: 0 !important; box-shadow: none !important; }
+  .msg-inline { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 9px; row-gap: 2px; }
+  .msg-text { white-space: pre-wrap; word-break: break-word; }
   .bubble a.msg-link { color: #93c5fd; text-decoration: underline; text-underline-offset: 2px; }
   .row.me .bubble a.msg-link { color: #e0f2fe; }
   body.light .bubble a.msg-link { color: #0058cc; }
   body.light .row.me .bubble a.msg-link { color: #ffffff; }
   mark.hl { background: rgba(255,159,10,.38); color: inherit; border-radius: 3px; padding: 0 2px; }
+
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+  @keyframes popIn { from { opacity: 0; transform: scale(.96) translateY(4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .media-skel { width: 220px; height: 150px; border-radius: 14px; background: linear-gradient(90deg, rgba(255,255,255,.05) 25%, rgba(255,255,255,.11) 50%, rgba(255,255,255,.05) 75%); background-size: 200% 100%; animation: shimmer 1.3s infinite linear; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 11.5px; }
+  .media-skel.sticker { width: 128px; height: 128px; border-radius: 18px; }
+  .media-skel.audio { width: 230px; height: 42px; border-radius: 999px; }
 
   /* Kilat Together Special Cards (1:1 KilatTogetherCardView) */
   .kt-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px; font-size: 12.5px; border: 1px solid transparent; }
@@ -129,43 +139,47 @@
 
   .quote-box { background: rgba(0,0,0,.20); border-left: 3px solid var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11.5px; margin-bottom: 5px; max-width: 340px; }
   .row.me .quote-box { border-left-color: rgba(255,255,255,.78); }
-  .media-img { max-width: 268px; max-height: 330px; border-radius: 14px; display: block; cursor: zoom-in; object-fit: cover; }
-  .media-sticker { max-width: 152px; max-height: 152px; display: block; cursor: zoom-in; object-fit: contain; }
-  .media-video { max-width: 290px; max-height: 320px; border-radius: 14px; display: block; background: #000; }
-  .media-audio { width: 240px; height: 34px; display: block; }
-  .doc-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.18); min-width: 210px; max-width: 300px; margin-bottom: 4px; cursor: pointer; transition: background .12s; }
+  .media-img { max-width: 280px; max-height: 340px; width: auto; height: auto; border-radius: 14px; display: block; cursor: zoom-in; object-fit: cover; transition: transform .18s cubic-bezier(.22,1,.36,1); }
+  .media-img:hover { transform: scale(1.01); }
+  .media-sticker { max-width: 156px; max-height: 156px; display: block; cursor: zoom-in; object-fit: contain; }
+  .media-video { max-width: 310px; max-height: 340px; border-radius: 14px; display: block; background: #000; outline: none; }
+  .media-video.note { width: 210px; height: 210px; border-radius: 50%; object-fit: cover; }
+  .media-audio { width: 248px; height: 36px; display: block; }
+  .doc-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.18); min-width: 210px; max-width: 300px; margin-bottom: 4px; cursor: pointer; transition: background .14s; }
   .doc-card:hover { background: rgba(0,0,0,.28); }
   body.light .doc-card { background: rgba(0,0,0,.06); }
   .doc-ico { width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .media-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 10px; background: rgba(255,255,255,.08); font-size: 12px; margin-bottom: 4px; }
-  .ts { font-size: 10.5px; opacity: .72; margin-top: 3px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-variant-numeric: tabular-nums; }
+  .ts { font-size: 10px; opacity: .70; display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; margin-left: auto; line-height: 1; padding-bottom: 1px; flex-shrink: 0; }
   .bubble.borderless .ts { opacity: .65; padding: 4px 2px 0; color: var(--muted); }
   .rx-row { display: flex; gap: 4px; margin-top: 3px; }
   .rx-pill { font-size: 12px; padding: 1px 6px; border-radius: 999px; background: var(--inspector); border: 1px solid var(--divider); }
 
   /* Floating zero-jump macOS hover pill */
-  .msg-hover { opacity: 0; pointer-events: none; position: absolute; top: -24px; left: 4px; display: flex; gap: 2px; padding: 2px 4px; border-radius: 999px; background: rgba(38,40,44,.94); backdrop-filter: blur(10px); border: 1px solid var(--divider); box-shadow: 0 6px 18px var(--shadow); z-index: 25; transition: opacity .12s ease; }
-  body.light .msg-hover { background: rgba(255,255,255,.94); }
+  .msg-hover { opacity: 0; pointer-events: none; transform: translateY(4px) scale(.97); position: absolute; top: -26px; left: 4px; display: flex; gap: 2px; padding: 2px 5px; border-radius: 999px; background: rgba(38,40,44,.90); backdrop-filter: blur(14px) saturate(160%); border: 1px solid var(--divider); box-shadow: 0 8px 22px var(--shadow); z-index: 25; transition: opacity .14s ease, transform .16s cubic-bezier(.22,1,.36,1); }
+  body.light .msg-hover { background: rgba(255,255,255,.92); }
   .row.me .msg-hover { left: auto; right: 4px; }
-  .row:hover .msg-hover { opacity: 1; pointer-events: auto; }
-  .msg-act { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: none; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .row:hover .msg-hover { opacity: 1; pointer-events: auto; transform: translateY(0) scale(1); }
+  .msg-act { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: none; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; transition: background .12s, color .12s; }
   .msg-act:hover { color: var(--text); background: var(--surface-hover); }
 
-  #scrollBottomBtn { position: absolute; right: 20px; bottom: 68px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--divider); background: var(--inspector); color: var(--text); box-shadow: 0 6px 18px var(--shadow); cursor: pointer; display: none; align-items: center; justify-content: center; z-index: 40; }
-  #scrollBottomBtn:hover { background: var(--surface-hover); }
+  #scrollBottomBtn { position: absolute; right: 20px; bottom: 68px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--divider); background: rgba(38,40,44,.88); backdrop-filter: blur(12px); color: var(--text); box-shadow: 0 6px 18px var(--shadow); cursor: pointer; display: none; align-items: center; justify-content: center; z-index: 40; transition: transform .15s cubic-bezier(.22,1,.36,1), background .12s; }
+  #scrollBottomBtn:hover { background: var(--surface-hover); transform: translateY(-1px); }
 
   /* Composer Bar (exact macOS bottom bar: 3 icons + auto-grow pill textarea + schedule + circular up-arrow) */
   #replyBar { display: none; padding: 7px 16px; background: var(--header); border-top: 1px solid var(--divider); align-items: center; justify-content: space-between; font-size: 12px; }
-  #snippetPopup { display: none; position: absolute; bottom: 58px; left: 16px; width: 320px; background: var(--inspector); border: 1px solid var(--divider); border-radius: 12px; box-shadow: 0 12px 28px var(--shadow); padding: 6px; z-index: 60; }
-  .snip-item { padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 12px; }
+  #snippetPopup { display: none; position: absolute; bottom: 58px; left: 16px; width: 320px; background: rgba(38,40,44,.94); backdrop-filter: blur(16px); border: 1px solid var(--divider); border-radius: 12px; box-shadow: 0 12px 28px var(--shadow); padding: 6px; z-index: 60; animation: popIn .14s cubic-bezier(.22,1,.36,1); }
+  .snip-item { padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 12px; transition: background .12s; }
   .snip-item:hover { background: var(--surface); }
-  #composer { padding: 9px 14px; background: var(--header); border-top: 1px solid var(--divider); display: flex; align-items: flex-end; gap: 8px; }
-  #composer textarea { flex: 1; background: var(--input-bg); border: 1px solid rgba(255,255,255,.10); color: var(--text); border-radius: 18px; padding: 7px 14px; font-size: 13px; line-height: 1.4; resize: none; max-height: 112px; overflow-y: auto; }
+  #composer { padding: 9px 14px; background: rgba(37,38,41,.86); backdrop-filter: blur(18px) saturate(160%); border-top: 1px solid var(--divider); display: flex; align-items: flex-end; gap: 8px; }
+  body.light #composer { background: rgba(247,248,250,.90); }
+  #composer textarea { flex: 1; background: var(--input-bg); border: 1px solid rgba(255,255,255,.10); color: var(--text); border-radius: 18px; padding: 7px 14px; font-size: 13px; line-height: 1.4; resize: none; max-height: 112px; overflow-y: auto; transition: border-color .14s; }
   body.light #composer textarea { border-color: rgba(0,0,0,.14); }
   #composer textarea::placeholder { color: var(--muted); }
   #composer textarea:focus { outline: none; border-color: var(--accent); }
-  .send-circle { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--surface); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s, color .15s; margin-bottom: 2px; }
+  .send-circle { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--surface); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s, color .15s, transform .14s cubic-bezier(.22,1,.36,1); margin-bottom: 2px; }
   .send-circle.ready { background: var(--accent); color: #fff; }
+  .send-circle.ready:hover { transform: scale(1.06); }
 
   /* Right Inspector (exact ContactInspectorView.swift flat surface + thin dividers) */
   .ins-inner { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
@@ -208,14 +222,16 @@
   .field-inp { background: var(--input-bg); border: 1px solid var(--divider); color: var(--text); border-radius: 8px; padding: 8px 11px; font-size: 13px; width: 100%; }
   .field-inp:focus { outline: none; border-color: var(--accent); }
 
-  .menu-pop { position: fixed; min-width: 215px; background: var(--inspector); border: 1px solid var(--divider); border-radius: 11px; box-shadow: 0 12px 30px var(--shadow); padding: 5px; z-index: 200; display: none; }
-  .menu-item { width: 100%; text-align: left; background: transparent; border: none; color: var(--text); padding: 7px 10px; border-radius: 7px; font-size: 12.5px; cursor: pointer; display: block; }
+  .menu-pop { position: fixed; min-width: 215px; background: rgba(38,40,44,.92); backdrop-filter: blur(18px) saturate(160%); border: 1px solid var(--divider); border-radius: 11px; box-shadow: 0 12px 30px var(--shadow); padding: 5px; z-index: 200; display: none; animation: popIn .12s cubic-bezier(.22,1,.36,1); }
+  body.light .menu-pop { background: rgba(255,255,255,.94); }
+  .menu-item { width: 100%; text-align: left; background: transparent; border: none; color: var(--text); padding: 7px 10px; border-radius: 7px; font-size: 12.5px; cursor: pointer; display: block; transition: background .1s, color .1s; }
   .menu-item:hover { background: var(--accent); color: #fff; }
   .menu-item.danger { color: var(--danger); }
   .menu-item.danger:hover { background: var(--danger); color: #fff; }
-  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 300; padding: 20px; }
-  .modal-card { width: 100%; max-width: 520px; max-height: 82vh; overflow-y: auto; background: var(--inspector); border: 1px solid var(--divider); border-radius: 14px; padding: 18px; box-shadow: 0 18px 48px var(--shadow); }
-  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 12px; display: none; z-index: 400; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.52); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 300; padding: 20px; }
+  .modal-card { width: 100%; max-width: 520px; max-height: 82vh; overflow-y: auto; background: rgba(38,40,44,.96); backdrop-filter: blur(20px); border: 1px solid var(--divider); border-radius: 15px; padding: 18px; box-shadow: 0 18px 48px var(--shadow); animation: popIn .16s cubic-bezier(.22,1,.36,1); }
+  body.light .modal-card { background: rgba(255,255,255,.97); }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: rgba(20,22,26,.92); backdrop-filter: blur(12px); color: #fff; padding: 8px 15px; border-radius: 999px; font-size: 12px; display: none; z-index: 400; box-shadow: 0 8px 22px rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.10); animation: popIn .16s cubic-bezier(.22,1,.36,1); }
   .media-box { position: relative; display: inline-block; }
   .media-dl { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(255,255,255,.92); color: #111827; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
   .media-dl:hover { background: #fff; }
@@ -1350,16 +1366,21 @@ async function fetchMediaPreview(jid, msgId) {
   mediaCache.set(key, "loading");
   try {
     const res = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN } });
-    if (!res.ok || !(res.headers.get("content-type") || "").startsWith("image/")) { mediaCache.set(key, "err"); return; }
+    if (!res.ok) { mediaCache.set(key, "err"); if (activeJid === jid && activeView === "chat") renderTimeline(false); return; }
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.startsWith("image/") && !ct.startsWith("video/") && !ct.startsWith("audio/")) {
+      mediaCache.set(key, "err"); return;
+    }
     const url = URL.createObjectURL(await res.blob());
-    if (mediaCache.size > 32) {
+    if (mediaCache.size > 28) {
       const oldest = mediaCache.keys().next().value;
       const ov = mediaCache.get(oldest);
-      if (typeof ov === "string" && ov.startsWith("blob:")) URL.revokeObjectURL(ov);
+      const oldUrl = typeof ov === "string" ? ov : (ov && ov.url);
+      if (oldUrl && oldUrl.startsWith("blob:")) URL.revokeObjectURL(oldUrl);
       mediaCache.delete(oldest);
     }
-    mediaCache.set(key, url);
-    if (activeJid === jid && activeView === "chat") renderTimeline();
+    mediaCache.set(key, ct.startsWith("image/") ? url : { url, ct });
+    if (activeJid === jid && activeView === "chat") renderTimeline(false);
   } catch (_) { mediaCache.set(key, "err"); }
 }
 
@@ -1455,38 +1476,47 @@ function renderTimeline(forceScroll = false) {
     lastDay = curDay;
     const raw = m.deleted_original_body || m.body_text || "";
     const isKilat = raw.trim().startsWith("[KILAT:") && raw.trim().endsWith("]");
-    const isImg = m.media_kind === "image" || m.media_kind === "sticker";
+    const kind = m.media_kind || "";
+    const isImg = kind === "image" || kind === "sticker";
+    const isVid = kind === "video" || kind === "video_note";
+    const isAud = kind === "audio" || kind === "ptt";
+    const isAutoPreview = isImg || isVid || isAud;
     const key = activeJid + "|" + m.id;
     const cached = mediaCache.get(key);
-    if (isImg && !cached) fetchMediaPreview(activeJid, m.id);
+    if (isAutoPreview && !cached) fetchMediaPreview(activeJid, m.id);
     const hasImgUrl = typeof cached === "string" && cached.startsWith("blob:");
     const hasStream = cached && typeof cached === "object" && cached.url;
-    const isBorderless = (isImg && hasImgUrl && !raw.trim() && !m.deleted_original_body) || isKilat;
+    const isBorderless = ((isImg && hasImgUrl) || (isVid && hasStream) || isKilat) && !raw.trim() && !m.deleted_original_body;
     let mediaHtml = "";
     if (isImg) {
       mediaHtml = hasImgUrl
-        ? `<div class="media-box"><img class="${m.media_kind === "sticker" ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" /><a class="media-dl" href="${cached}" download="${esc(m.media_file_name || "kilat-media.jpg")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
-        : `<div class="media-pill">${m.media_kind === "sticker" ? "Stiker" : "Memuat gambar..."}</div>`;
-    } else if (m.media_kind) {
-      if (hasStream && cached.ct.startsWith("video/")) {
-        mediaHtml = `<video class="media-video" src="${cached.url}" controls preload="metadata"></video>`;
-      } else if (hasStream && cached.ct.startsWith("audio/")) {
-        mediaHtml = `<audio class="media-audio" src="${cached.url}" controls></audio>`;
-      } else {
-        const label = m.media_file_name || (m.media_kind === "video" ? "Video" : (m.media_kind === "audio" ? "Pesan Suara" : "Dokumen"));
-        const sub = (m.media_kind === "video" || m.media_kind === "audio" ? "Klik untuk putar" : "Klik untuk unduh") + (m.media_size > 0 ? " · " + fmtBytes(m.media_size) : "");
-        mediaHtml = `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(label)}</div><div class="hint">${esc(sub)}</div></div></div>`;
-      }
+        ? `<div class="media-box"><img class="${kind === "sticker" ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" /><a class="media-dl" href="${cached}" download="${esc(m.media_file_name || "kilat-media.jpg")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
+        : (cached === "err" ? `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600">${kind === "sticker" ? "Stiker" : "Foto"}</div><div class="hint">Klik muat ulang</div></div></div>`
+                            : `<div class="media-skel ${kind === "sticker" ? "sticker" : ""}">${kind === "sticker" ? "Stiker" : "Memuat foto..."}</div>`);
+    } else if (isVid) {
+      mediaHtml = hasStream
+        ? `<div class="media-box"><video class="media-video ${kind === "video_note" ? "note" : ""}" src="${cached.url}" controls playsinline preload="metadata"></video><a class="media-dl" href="${cached.url}" download="${esc(m.media_file_name || "kilat-video.mp4")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
+        : (cached === "err" ? `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600">Video</div><div class="hint">Klik untuk muat</div></div></div>`
+                            : `<div class="media-skel">Memuat preview video...</div>`);
+    } else if (isAud) {
+      mediaHtml = hasStream
+        ? `<audio class="media-audio" src="${cached.url}" controls preload="metadata"></audio>`
+        : (cached === "err" ? `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600">Pesan Suara</div><div class="hint">Klik untuk putar</div></div></div>`
+                            : `<div class="media-skel audio">Memuat audio...</div>`);
+    } else if (kind) {
+      const label = m.media_file_name || "Dokumen";
+      const sub = "Klik untuk unduh" + (m.media_size > 0 ? " · " + fmtBytes(m.media_size) : "");
+      mediaHtml = `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(label)}</div><div class="hint">${esc(sub)}</div></div></div>`;
     }
     const tick = m.is_from_me ? (m.status === "read" ? " ✓✓" : (m.status === "delivered" ? " ✓✓" : (m.status === "sent" ? " ✓" : " …"))) : "";
+    const tsHtml = `<span class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}${tick}</span>`;
+    const senderHtml = activeIsGroup && !m.is_from_me && !isGrouped && m.sender_name ? `<div style="font-size:11px;font-weight:600;color:${avatarColor(m.sender_name)};margin-bottom:2px">${esc(m.sender_name)}</div>` : "";
+    const quoteHtml = m.quoted_text ? `<div class="quote-box"><strong>${esc(m.quoted_sender || "Balasan")}</strong><div>${esc(m.quoted_text.slice(0,90))}</div></div>` : "";
+    const delHtml = m.deleted_original_body ? `<div style="font-size:10px;color:var(--amber);font-weight:600;margin-bottom:2px">Anti-Delete Vault</div>` : "";
+    const bodyHtml = raw.trim() ? `<div class="msg-inline"><span class="msg-text">${formatBodyHtml(raw)}</span>${tsHtml}</div>` : tsHtml;
     const innerContent = isKilat
       ? renderKilatTogetherCard(raw, m.is_from_me, fmtTime(m.timestamp))
-      : `${activeIsGroup && !m.is_from_me && !isGrouped && m.sender_name ? `<div style="font-size:11px;font-weight:600;color:${avatarColor(m.sender_name)};margin-bottom:2px">${esc(m.sender_name)}</div>` : ""}
-          ${m.quoted_text ? `<div class="quote-box"><strong>${esc(m.quoted_sender || "Balasan")}</strong><div>${esc(m.quoted_text.slice(0,90))}</div></div>` : ""}
-          ${m.deleted_original_body ? `<div style="font-size:10px;color:var(--amber);font-weight:600;margin-bottom:2px">Anti-Delete Vault</div>` : ""}
-          ${mediaHtml}
-          ${raw.trim() ? `<div>${formatBodyHtml(raw)}</div>` : ""}
-          <div class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}${tick}</div>`;
+      : senderHtml + quoteHtml + delHtml + mediaHtml + bodyHtml;
     return `${sepHtml}<div class="row ${m.is_from_me ? "me" : ""} ${isGrouped ? "grouped" : ""}" data-mi="${idx}">
       <div class="msg-wrap">
         <div class="msg-hover">
