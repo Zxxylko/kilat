@@ -529,6 +529,13 @@ impl WaStore {
             params![jid, clean],
         )
         .map_err(storage_err)?;
+        // Immediately reflect phone address-book name in 1:1 chat rows
+        if !jid.ends_with("@g.us") {
+            let _ = conn.execute(
+                "UPDATE wa_chats SET name = ?2 WHERE jid = ?1 AND is_group = 0",
+                params![jid, clean],
+            );
+        }
         if prev.as_deref() != Some(clean) {
             let _ = conn.execute(
                 "INSERT INTO wa_name_history(jid, name, source, recorded_at) VALUES (?1, ?2, 'full_name', ?3)",
@@ -1110,7 +1117,10 @@ impl WaStore {
         let mut stmt = conn
             .prepare(
                 "SELECT c.jid,
-                        COALESCE(NULLIF(c.name, ''), NULLIF(ct.full_name, ''), NULLIF(ct.push_name, '')),
+                        CASE WHEN c.is_group != 0
+                             THEN COALESCE(NULLIF(c.name, ''), NULLIF(ct.full_name, ''), NULLIF(ct.push_name, ''))
+                             ELSE COALESCE(NULLIF(ct.full_name, ''), NULLIF(c.name, ''), NULLIF(ct.push_name, ''))
+                        END,
                         c.is_group, c.unread, c.last_ts, c.archived, c.pinned, c.muted, c.locked,
                         (SELECT m.body FROM wa_messages m WHERE m.chat_jid = c.jid ORDER BY m.ts DESC, m.rowid DESC LIMIT 1),
                         (SELECT m.from_me FROM wa_messages m WHERE m.chat_jid = c.jid ORDER BY m.ts DESC, m.rowid DESC LIMIT 1),

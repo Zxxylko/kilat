@@ -858,6 +858,9 @@ impl WhatsAppEngine {
                     });
                 if let Some(full_name) = name {
                     let _ = self.store.put_full_name(&jid, full_name);
+                    if !jid.ends_with("@g.us") {
+                        let _ = self.store.set_chat_name(&jid, full_name);
+                    }
                     self.bump_change("chats", Some(jid));
                 }
             }
@@ -1019,6 +1022,10 @@ impl WhatsAppEngine {
                     let canon = self.store.canonical_jid(&normalize_existing_jid(id));
                     let _ = self.store.put_push_name(&canon, name);
                 }
+            }
+            // Refresh UI once LID aliases & pushnames from history remainder are stored
+            if !rem.phone_number_to_lid_mappings.is_empty() || !rem.pushnames.is_empty() {
+                self.bump_change("chats", None);
             }
         }
 

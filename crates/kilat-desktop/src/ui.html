@@ -330,6 +330,9 @@ const SVG_FILE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" st
 const SVG_CAM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 4l-1.5 2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L15 4H9zm3 5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>`;
 const SVG_CAL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`;
 const SVG_CHECK = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>`;
+const SVG_TICK_1 = `<svg width="13" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px"><path d="M1.5 5.8 5 9.3 11.5 1.8"/></svg>`;
+const SVG_TICK_2 = `<svg width="16" height="11" viewBox="0 0 19 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px"><path d="M1.5 5.8 5 9.3 11.5 1.8"/><path d="M6.8 8.3 8 9.5 15 1.8"/></svg>`;
+const SVG_TICK_CLOCK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block;vertical-align:-1px;opacity:.75"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
 
 const TITLE_COLORS = {
   rose:   { label: "Rose",   hex: "#f43f5e", bg: "rgba(244,63,94,.16)",   bd: "rgba(244,63,94,.32)",   fg: "#fb7185" },
@@ -595,10 +598,7 @@ document.getElementById("composeMenuBtn").addEventListener("click", e => {
     { label: "Chat WhatsApp Baru (Ctrl+N)", onClick: openNewChatModal },
     { label: "Command Palette & FTS5 (Ctrl+K)", onClick: openCommandPalette },
     { label: "Safe Vault Suite", onClick: openVault },
-    { label: "Alat & Produktivitas", onClick: openToolsModal },
-    "---",
-    { label: "Ganti Tema Terang / Gelap", onClick: toggleTheme },
-    { label: "Putuskan Tautan WhatsApp...", danger: true, onClick: async () => { await api("/api/tool-action", { method: "POST", body: JSON.stringify({ action: "logout" }) }); activeJid = null; activeView = "home"; refreshAll(); } }
+    { label: "Alat & Produktivitas", onClick: openToolsModal }
   ]);
 });
 
@@ -689,6 +689,7 @@ async function openSettingsModal() {
         <button class="secondary" id="stExportPrefs">Ekspor Title &amp; Snippet</button>
         <button class="secondary" id="stImportPrefs">Impor Preferensi</button>
         <button class="secondary" id="stResetPin">Ubah PIN</button>
+        <button class="secondary" id="stLogoutWa" style="color:var(--danger)">Putuskan Tautan WA</button>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
         <button class="secondary" onclick="closeModal()">Batal</button>
@@ -733,6 +734,11 @@ async function openSettingsModal() {
       if (p === null) return;
       if (p.trim().length >= 4) { localStorage.setItem("kilat_app_pin", p.trim()); toast("PIN diperbarui"); }
       else { localStorage.removeItem("kilat_app_pin"); toast("PIN dinonaktifkan"); }
+    };
+    card.querySelector("#stLogoutWa").onclick = async () => {
+      if (!confirm("Putuskan tautan WhatsApp dari perangkat ini?")) return;
+      await api("/api/tool-action", { method: "POST", body: JSON.stringify({ action: "logout" }) });
+      activeJid = null; activeView = "home"; closeModal(); refreshAll();
     };
     card.querySelector("#stSave").onclick = async () => {
       compressImages = card.querySelector("#stCompress").checked;
@@ -1928,7 +1934,15 @@ function renderTimeline(forceScroll = false) {
       const sub = "Klik untuk unduh" + (m.media_size > 0 ? " · " + fmtBytes(m.media_size) : "");
       mediaHtml = `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(label)}</div><div class="hint">${esc(sub)}</div></div></div>`;
     }
-    const tick = m.is_from_me ? (m.status === "read" ? " ✓✓" : (m.status === "delivered" ? " ✓✓" : (m.status === "sent" ? " ✓" : " …"))) : "";
+    const tick = m.is_from_me
+      ? (m.status === "read"
+          ? `<span style="color:#6ee7ff;display:inline-flex;align-items:center" title="Dibaca">${SVG_TICK_2}</span>`
+          : (m.status === "delivered"
+              ? `<span style="opacity:.82;display:inline-flex;align-items:center" title="Terkirim ke perangkat">${SVG_TICK_2}</span>`
+              : (m.status === "sent"
+                  ? `<span style="opacity:.82;display:inline-flex;align-items:center" title="Terkirim">${SVG_TICK_1}</span>`
+                  : `<span style="display:inline-flex;align-items:center" title="Menunggu">${SVG_TICK_CLOCK}</span>`)))
+      : "";
     const tsHtml = `<span class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}${tick}</span>`;
     const senderHtml = activeIsGroup && !m.is_from_me && !isGrouped && m.sender_name ? `<div style="font-size:11px;font-weight:600;color:${avatarColor(m.sender_name)};margin-bottom:2px">${esc(m.sender_name)}</div>` : "";
     const quoteHtml = m.quoted_text ? `<div class="quote-box"><strong>${esc(m.quoted_sender || "Balasan")}</strong><div>${esc(m.quoted_text.slice(0,90))}</div></div>` : "";
