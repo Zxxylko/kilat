@@ -42,3 +42,19 @@ before any milestone is considered done.
 - [ ] `kilat-server` running with SQLite WAL mode and periodic TTL cleanup
 - [ ] No debug logs printing payloads, tokens, or keys
 - [ ] Release build compiled cleanly (`cargo build --release`)
+
+## Cross-Platform Build Preflight (Android, Windows, Linux)
+
+- [ ] No host-specific paths (e.g. `/opt/homebrew/...` or `MACOSX_DEPLOYMENT_TARGET`) in `.cargo/config.toml`; keep them in `scripts/build-macos-app.sh`.
+- [ ] Windows/Android builds use `--features vendored-openssl` (or CI-provided OpenSSL) without relying on macOS Homebrew.
+- [ ] GitHub Actions workflows use `permissions: contents: write` and upload final binaries directly to GitHub Releases (`gh release upload <tag> <file> --clobber`) for 1-click mobile/desktop download.
+- [ ] Verify all four targets exist on the latest release tag when shipping a cross-platform update.
+
+## Pairing & Login UX Gate (All Clients)
+
+- [ ] Always surface **both** local exceptions and `snapshot.errorMessage` in the pairing UI (never swallow `PairingCodeError`, `PairError`, or `PairingQrCodesExhausted`).
+- [ ] Separate **8-digit Phone Pair Code** (same device) and **QR Code** (second device) into clear tabs with numbered step-by-step instructions.
+- [ ] Phone input uses phone keyboard (`KeyboardType.Phone`), shows normalized country-code preview (e.g. `08...` -> `628...`), and exposes an explicit loading indicator while requesting a code.
+- [ ] Pair code card includes a **1-tap Copy button** and visible expiration countdown.
+- [ ] Pairing screen is vertically scrollable (`verticalScroll` / `ScrollView`) so QR, errors, and refresh buttons remain reachable above the mobile soft keyboard.
+- [ ] `DevicePropsOverride` reports the actual platform label (e.g. `Kilat Android`, `Kilat Windows`, `Kilat Linux`, `Kilat macOS`) instead of hardcoding macOS.

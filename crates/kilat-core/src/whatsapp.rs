@@ -520,22 +520,33 @@ impl WhatsAppEngine {
             if !force_restart {
                 if let Some(ref raw_phone) = pair_phone {
                     let cleaned = normalize_phone_digits(raw_phone)?;
-                    if let Ok(code) = existing
-                        .client
-                        .pair_with_code(PairCodeOptions {
-                            phone_number: cleaned,
-                            ..Default::default()
-                        })
-                        .await
-                    {
-                        let formatted = format_pair_code(&code);
-                        self.mutate_state("session", None, |s| {
-                            s.phase = "pair_code_ready".into();
-                            s.pair_code = Some(formatted);
-                            s.pair_code_expires_at_ms = now_ms() + 180_000;
-                            s.error_message = None;
-                        });
-                        return Ok(self.snapshot());
+                    let current_phase = self.snapshot().phase;
+                    // Only reuse the live socket when the Noise handshake has already reached qr_ready.
+                    // Otherwise, restart cleanly with `with_pair_code` so whatsapp-rust sends the code
+                    // immediately after handshake completes.
+                    if current_phase == "qr_ready" {
+                        match existing
+                            .client
+                            .pair_with_code(PairCodeOptions {
+                                phone_number: cleaned,
+                                ..Default::default()
+                            })
+                            .await
+                        {
+                            Ok(code) => {
+                                let formatted = format_pair_code(&code);
+                                self.mutate_state("session", None, |s| {
+                                    s.phase = "pair_code_ready".into();
+                                    s.pair_code = Some(formatted);
+                                    s.pair_code_expires_at_ms = now_ms() + 180_000;
+                                    s.error_message = None;
+                                });
+                                return Ok(self.snapshot());
+                            }
+                            Err(_) => {
+                                // Fall through to clean restart with `with_pair_code`.
+                            }
+                        }
                     }
                 } else {
                     let snap = self.snapshot();
@@ -572,7 +583,7 @@ impl WhatsAppEngine {
             .with_backend(signal_store)
             .with_device_props(
                 DevicePropsOverride::new()
-                    .with_os("Kilat macOS")
+                    .with_os(platform_device_label())
                     .with_platform_type(PlatformType::DESKTOP),
             )
             .on_event(move |event, client| {
@@ -2528,6 +2539,20 @@ fn normalize_existing_jid(raw: &str) -> String {
         return format!("{num}@s.whatsapp.net");
     }
     trimmed.to_string()
+}
+
+fn platform_device_label() -> &'static str {
+    if cfg!(target_os = "android") {
+        "Kilat Android"
+    } else if cfg!(target_os = "windows") {
+        "Kilat Windows"
+    } else if cfg!(target_os = "linux") {
+        "Kilat Linux"
+    } else if cfg!(target_os = "macos") {
+        "Kilat macOS"
+    } else {
+        "Kilat"
+    }
 }
 
 pub fn normalize_phone_digits(raw: &str) -> Result<String, KilatError> {
