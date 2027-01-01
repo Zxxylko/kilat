@@ -10,11 +10,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{Html, IntoResponse};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use kilat_core::KilatClient;
+use qrcode::render::svg;
+use qrcode::QrCode;
 use rand::rngs::OsRng;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -191,6 +193,10 @@ struct MsgDto {
     deleted_original_body: Option<String>,
     timestamp: i64,
     is_edited: bool,
+    media_kind: Option<String>,
+    media_mime: Option<String>,
+    media_file_name: Option<String>,
+    media_size: i64,
 }
 
 async fn api_messages(
@@ -224,9 +230,102 @@ async fn api_messages(
                 deleted_original_body: m.deleted_original_body,
                 timestamp: m.timestamp,
                 is_edited: m.is_edited,
+                media_kind: m.media_kind,
+                media_mime: m.media_mime,
+                media_file_name: m.media_file_name,
+                media_size: m.media_size,
             })
             .collect(),
     ))
+}
+
+async fn api_qr_svg(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let snap = st.client.whatsapp_snapshot();
+    let Some(payload) = snap.qr_code.filter(|s| !s.is_empty()) else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+    let code = QrCode::new(payload.as_bytes()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let svg_str = code
+        .render::<svg::Color>()
+        .min_dimensions(220, 220)
+        .dark_color(svg::Color("#111827"))
+        .light_color(svg::Color("#ffffff"))
+        .quiet_zone(true)
+        .build();
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        svg_str,
+    )
+        .into_response())
+}
+
+fn safe_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("image/png")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+async fn api_media(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let jid = params
+        .get("jid")
+        .cloned()
+        .ok_or((StatusCode::BAD_REQUEST, "missing jid".into()))?;
+    let msg_id = params
+        .get("msg")
+        .cloned()
+        .ok_or((StatusCode::BAD_REQUEST, "missing msg".into()))?;
+    let client = st.client.clone();
+    let bytes = tokio::task::spawn_blocking(move || client.download_whatsapp_media(jid, msg_id))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
+
+    if let Some(mime) = safe_image_mime(&bytes) {
+        Ok((
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, max-age=300"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response())
+    } else {
+        Ok((
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CONTENT_DISPOSITION, "attachment"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response())
+    }
 }
 
 #[derive(Deserialize)]
@@ -397,6 +496,8 @@ async fn main() {
     let app = Router::new()
         .route("/", get(index_handler))
         .route("/api/status", get(api_status))
+        .route("/api/qr.svg", get(api_qr_svg))
+        .route("/api/media", get(api_media))
         .route("/api/pair", post(api_pair))
         .route("/api/chats", get(api_chats))
         .route("/api/messages", get(api_messages))

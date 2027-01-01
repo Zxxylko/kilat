@@ -80,13 +80,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Android APK
+      - name: Build Android APK (minified release)
         working-directory: apps/android
-        run: gradle assembleDebug
+        run: gradle assembleRelease
 
       - name: Prepare release APK
         run: |
-          cp apps/android/app/build/outputs/apk/debug/app-debug.apk Kilat-android-arm64.apk
+          cp apps/android/app/build/outputs/apk/release/app-release.apk Kilat-android-arm64.apk
           ls -lh Kilat-android-arm64.apk
 
       - name: Upload APK artifact

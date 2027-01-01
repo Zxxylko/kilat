@@ -57,6 +57,17 @@
   .pair-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 30px; font-weight: 800; letter-spacing: 3px; color: #ecfdf5; margin: 6px 0; }
   .progress-bar { height: 7px; background: #232a35; border-radius: 999px; overflow: hidden; margin-top: 10px; }
   .progress-fill { height: 100%; background: var(--accent); width: 8%; transition: width .3s; }
+  .tabs { display: flex; gap: 4px; background: #10141a; padding: 4px; border-radius: 10px; margin-bottom: 14px; border: 1px solid var(--border); }
+  .tab { flex: 1; background: transparent; border: none; color: var(--muted); padding: 7px 10px; border-radius: 7px; font-weight: 600; font-size: 12.5px; }
+  .tab.active { background: #232a35; color: var(--text); }
+  .qr-frame { width: 236px; height: 236px; margin: 10px auto; background: #fff; border-radius: 14px; padding: 10px; display: flex; align-items: center; justify-content: center; }
+  .qr-frame img { width: 100%; height: 100%; display: block; }
+  .media-img { max-width: 250px; max-height: 260px; border-radius: 12px; display: block; cursor: zoom-in; object-fit: cover; }
+  .media-sticker { max-width: 150px; max-height: 150px; display: block; cursor: zoom-in; object-fit: contain; }
+  .bubble.borderless { background: transparent !important; padding: 2px !important; }
+  .media-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.08); font-size: 12px; margin-bottom: 4px; }
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.86); display: none; align-items: center; justify-content: center; z-index: 999; padding: 24px; cursor: zoom-out; }
+  #lightbox img { max-width: 92vw; max-height: 90vh; border-radius: 12px; }
   .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 32px 18px; }
   .hint { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
   .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #232a35; color: var(--muted); }
@@ -82,17 +93,22 @@
 </aside>
 
 <main id="mainArea"></main>
+<div id="lightbox" onclick="this.style.display='none'"><img id="lightboxImg" alt="Preview" /></div>
 
 <script>
 const TOKEN = "__KILAT_SESSION_TOKEN__";
 let chats = [];
 let activeJid = null;
 let activeView = "home"; // "home" | "chat" | "vault"
+let pairTab = "code"; // "code" | "qr"
 let lastStatus = null;
+let lastQrRaw = "";
+let lastQrBlobUrl = "";
 let phoneDraft = "";
 let localPairError = "";
 let requestingCode = false;
 let copiedCode = false;
+const mediaCache = new Map(); // key: jid|msgId -> blobUrl | "loading" | "err"
 
 async function api(path, opts = {}) {
   const headers = Object.assign({ "X-Kilat-Token": TOKEN, "Content-Type": "application/json" }, opts.headers || {});
@@ -177,7 +193,45 @@ function renderHome() {
   const errMsg = localPairError || s.error_message || "";
   const norm = normalizePhone(phoneDraft);
   const remain = s.pair_code_expires_at_ms > 0 ? Math.max(0, Math.floor((s.pair_code_expires_at_ms - Date.now()) / 1000)) : -1;
-  const dotClass = s.phase === "error" ? "err" : (s.phase === "pair_code_ready" ? "ok" : "");
+  const qrRemain = s.qr_expires_at_ms > 0 ? Math.max(0, Math.floor((s.qr_expires_at_ms - Date.now()) / 1000)) : -1;
+  const dotClass = s.phase === "error" ? "err" : (s.phase === "pair_code_ready" || s.phase === "qr_ready" ? "ok" : "");
+
+  const tabsHtml = `<div class="tabs">
+    <button class="tab ${pairTab === "code" ? "active" : ""}" id="tabCode">Kode 8 Digit</button>
+    <button class="tab ${pairTab === "qr" ? "active" : ""}" id="tabQr">Scan QR</button>
+  </div>`;
+
+  const bodyHtml = pairTab === "qr"
+    ? `<div class="steps">
+        <div class="step"><span class="step-num">1</span><span>Buka <strong>WhatsApp</strong> di HP Anda.</span></div>
+        <div class="step"><span class="step-num">2</span><span>Ketuk <strong>Pengaturan / ⋮ &rarr; Perangkat Tertaut</strong>.</span></div>
+        <div class="step"><span class="step-num">3</span><span>Pilih <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke kode QR ini.</span></div>
+      </div>
+      <div class="qr-frame" id="qrFrame">
+        ${lastQrBlobUrl && s.phase !== "qr_expired"
+          ? `<img src="${lastQrBlobUrl}" alt="QR Pairing" />`
+          : `<div class="hint" style="color:#374151;text-align:center">${s.phase === "qr_expired" ? "QR kedaluwarsa" : "Menyiapkan QR..."}</div>`}
+      </div>
+      <div class="hint" style="text-align:center;margin-bottom:10px;color:${qrRemain > 10 ? "var(--accent)" : (qrRemain === 0 ? "#fca5a5" : "var(--muted)")}">
+        ${s.qr_code && qrRemain >= 0 ? (qrRemain > 0 ? "Kode QR aktif (" + qrRemain + " detik lagi)" : "Kode QR kedaluwarsa") : esc(friendlyPhase(s.phase))}
+      </div>
+      <button id="refreshQrBtn" style="width:100%">Muat Ulang Kode QR</button>`
+    : `<div class="steps">
+        <div class="step"><span class="step-num">1</span><span>Masukkan nomor WhatsApp Anda lalu klik <strong>Minta Kode</strong>.</span></div>
+        <div class="step"><span class="step-num">2</span><span>Klik <strong>Salin Kode</strong> untuk menyalin 8 digit kode tautan.</span></div>
+        <div class="step"><span class="step-num">3</span><span>Di HP: buka <strong>WhatsApp &rarr; Perangkat Tertaut &rarr; Tautkan dengan nomor telepon</strong> lalu masukkan kode tersebut.</span></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <input id="phoneInput" value="${esc(phoneDraft)}" placeholder="Contoh: 081234567890" style="flex:1" />
+        <button id="pairBtn" class="primary" ${requestingCode ? "disabled" : ""}>${requestingCode ? "Menghubungi..." : "Minta Kode"}</button>
+      </div>
+      <div id="phoneHint" class="hint">${norm.length >= 8 ? "Akan dikirim sebagai: +" + norm : "Format Indonesia (08...) otomatis diubah ke +628..."}</div>
+      <div id="codeBox" class="code-box" style="${s.pair_code ? "display:block" : ""}">
+        <div style="font-size:12px;color:#a7f3d0">Masukkan kode ini di WhatsApp HP Anda:</div>
+        <div class="pair-code">${esc(s.pair_code || "")}</div>
+        ${remain >= 0 ? `<div class="hint" style="margin-bottom:10px;color:${remain > 15 ? "#a7f3d0" : "#fca5a5"}">${remain > 0 ? "Berlaku " + remain + " detik lagi" : "Kode kedaluwarsa — minta kode baru"}</div>` : ""}
+        <button id="copyCodeBtn" class="blue">${copiedCode ? "Tersalin!" : "Salin Kode"}</button>
+      </div>`;
 
   main.innerHTML = `<div class="center-wrap">
     <div class="pair-card">
@@ -189,25 +243,16 @@ function renderHome() {
         </div>
       </div>
       <div class="status-pill"><span class="dot ${dotClass}"></span>${esc(friendlyPhase(s.phase))}</div>
-      <div class="steps">
-        <div class="step"><span class="step-num">1</span><span>Masukkan nomor WhatsApp Anda lalu klik <strong>Minta Kode</strong>.</span></div>
-        <div class="step"><span class="step-num">2</span><span>Klik <strong>Salin Kode</strong> untuk menyalin 8 digit kode tautan.</span></div>
-        <div class="step"><span class="step-num">3</span><span>Di HP: buka <strong>WhatsApp &rarr; Perangkat Tertaut &rarr; Tautkan dengan nomor telepon</strong> lalu masukkan kode tersebut.</span></div>
-      </div>
-      <div style="display:flex;gap:8px">
-        <input id="phoneInput" value="${esc(phoneDraft)}" placeholder="Contoh: 081234567890" style="flex:1" />
-        <button id="pairBtn" class="primary" ${requestingCode ? "disabled" : ""}>${requestingCode ? "Menghubungi..." : "Minta Kode"}</button>
-      </div>
-      <div id="phoneHint" class="hint">${norm.length >= 8 ? "Akan dikirim sebagai: +" + norm : "Format Indonesia (08...) otomatis diubah ke +628..."}</div>
+      ${tabsHtml}
+      ${bodyHtml}
       <div id="pairErr" class="err-box" style="${errMsg ? "display:block" : ""}"><strong>Tautan belum berhasil:</strong> ${esc(errMsg)}</div>
-      <div id="codeBox" class="code-box" style="${s.pair_code ? "display:block" : ""}">
-        <div style="font-size:12px;color:#a7f3d0">Masukkan kode ini di WhatsApp HP Anda:</div>
-        <div class="pair-code">${esc(s.pair_code || "")}</div>
-        ${remain >= 0 ? `<div class="hint" style="margin-bottom:10px;color:${remain > 15 ? "#a7f3d0" : "#fca5a5"}">${remain > 0 ? "Berlaku " + remain + " detik lagi" : "Kode kedaluwarsa — minta kode baru"}</div>` : ""}
-        <button id="copyCodeBtn" class="blue">${copiedCode ? "Tersalin!" : "Salin Kode"}</button>
-      </div>
     </div>
   </div>`;
+
+  document.getElementById("tabCode").addEventListener("click", () => { pairTab = "code"; renderHome(); });
+  document.getElementById("tabQr").addEventListener("click", () => { pairTab = "qr"; ensureQrBlob(s); renderHome(); });
+  const rqr = document.getElementById("refreshQrBtn");
+  if (rqr) rqr.addEventListener("click", refreshQr);
 
   const inp = document.getElementById("phoneInput");
   if (inp) {
@@ -309,22 +354,97 @@ async function selectChat(jid, title) {
   } catch (_) {}
 }
 
+async function ensureQrBlob(s) {
+  if (!s || !s.qr_code) return;
+  if (s.qr_code === lastQrRaw && lastQrBlobUrl) return;
+  try {
+    const res = await fetch("/api/qr.svg?t=" + Date.now(), { headers: { "X-Kilat-Token": TOKEN } });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    if (lastQrBlobUrl) URL.revokeObjectURL(lastQrBlobUrl);
+    lastQrBlobUrl = URL.createObjectURL(blob);
+    lastQrRaw = s.qr_code;
+    if (activeView === "home" && pairTab === "qr") renderHome();
+  } catch (_) {}
+}
+
+async function refreshQr() {
+  localPairError = "";
+  try {
+    lastStatus = await api("/api/pair", { method: "POST", body: JSON.stringify({ force_restart: true }) });
+    lastQrRaw = "";
+    await ensureQrBlob(lastStatus);
+  } catch (e) {
+    localPairError = e.message || "Gagal memuat ulang QR.";
+  }
+  renderHome();
+}
+
+function openLightbox(url) {
+  const lb = document.getElementById("lightbox");
+  const img = document.getElementById("lightboxImg");
+  if (!lb || !img) return;
+  img.src = url;
+  lb.style.display = "flex";
+}
+
+async function fetchMediaPreview(jid, msgId) {
+  const key = jid + "|" + msgId;
+  if (mediaCache.has(key)) return;
+  mediaCache.set(key, "loading");
+  try {
+    const res = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(msgId), {
+      headers: { "X-Kilat-Token": TOKEN }
+    });
+    if (!res.ok) { mediaCache.set(key, "err"); return; }
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.startsWith("image/")) { mediaCache.set(key, "err"); return; }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    if (mediaCache.size > 32) {
+      const oldest = mediaCache.keys().next().value;
+      const ov = mediaCache.get(oldest);
+      if (typeof ov === "string" && ov.startsWith("blob:")) URL.revokeObjectURL(ov);
+      mediaCache.delete(oldest);
+    }
+    mediaCache.set(key, url);
+    if (activeJid === jid && activeView === "chat") loadMessages();
+  } catch (_) {
+    mediaCache.set(key, "err");
+  }
+}
+
 async function loadMessages() {
   if (!activeJid || activeView !== "chat") return;
   const msgs = await api("/api/messages?jid=" + encodeURIComponent(activeJid));
   const tl = document.getElementById("timeline");
   if (!tl) return;
   tl.innerHTML = msgs.map(m => {
-    const raw = m.deleted_original_body || m.body_text;
+    const raw = m.deleted_original_body || m.body_text || "";
     const isKilat = raw.trim().startsWith("[KILAT:") && raw.trim().endsWith("]");
+    const isImg = m.media_kind === "image" || m.media_kind === "sticker";
+    const key = activeJid + "|" + m.id;
+    const cached = isImg ? mediaCache.get(key) : null;
+    if (isImg && !cached) fetchMediaPreview(activeJid, m.id);
+    const hasImgUrl = typeof cached === "string" && cached.startsWith("blob:");
+    const isBorderless = isImg && hasImgUrl && !raw.trim() && !m.deleted_original_body;
+    const mediaHtml = isImg
+      ? (hasImgUrl
+          ? `<img class="${m.media_kind === "sticker" ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" />`
+          : `<div class="media-pill">${m.media_kind === "sticker" ? "Stiker" : "Memuat gambar..."}</div>`)
+      : (m.media_kind ? `<div class="media-pill">${esc(m.media_kind.toUpperCase())}${m.media_file_name ? " · " + esc(m.media_file_name) : ""}</div>` : "");
     return `<div class="row ${m.is_from_me ? "me" : ""}">
-      <div class="bubble ${isKilat ? "kilat-card" : ""}">
+      <div class="bubble ${isKilat ? "kilat-card" : ""} ${isBorderless ? "borderless" : ""}">
         ${m.deleted_original_body ? `<div style="font-size:10px;color:#fbbf24;font-weight:600">Anti-Delete Vault</div>` : ""}
-        <div>${esc(isKilat ? friendly(raw) : raw)}</div>
-        <div class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}</div>
+        ${mediaHtml}
+        ${raw.trim() ? `<div>${esc(isKilat ? friendly(raw) : raw)}</div>` : ""}
+        <div class="ts" style="${isBorderless ? "text-align:right;padding:2px 4px" : ""}">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}</div>
       </div>
     </div>`;
   }).join("");
+  tl.querySelectorAll("img[data-zoom]").forEach(img => {
+    img.addEventListener("click", () => openLightbox(img.getAttribute("data-zoom")));
+  });
   tl.scrollTop = tl.scrollHeight;
 }
 
@@ -388,6 +508,7 @@ async function refreshAll() {
     chats = await api("/api/chats");
     renderChats();
     if (activeView === "home") {
+      if (pairTab === "qr" && s.qr_code) ensureQrBlob(s);
       // Avoid stealing focus while the user is actively typing their phone number.
       const focused = document.activeElement && document.activeElement.id === "phoneInput";
       if (!focused) renderHome();

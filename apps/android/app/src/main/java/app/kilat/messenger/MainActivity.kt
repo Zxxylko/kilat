@@ -2,6 +2,7 @@ package app.kilat.messenger
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -277,6 +278,12 @@ private fun KilatAndroidApp(dataDir: String) {
             trust = activeTrust,
             onBack = { selectedChat = null },
             onOpenTogether = { showTogether = true },
+            onLoadMedia = { msgId ->
+                val c = client ?: return@ChatDetailScreen null
+                withContext(Dispatchers.IO) {
+                    runCatching { c.downloadWhatsappMedia(currentChat.jid, msgId) }.getOrNull()
+                }
+            },
             onSendText = { text ->
                 val c = client ?: return@ChatDetailScreen
                 scope.launch {
@@ -1005,9 +1012,13 @@ private fun ChatDetailScreen(
     trust: CallerTrustReport?,
     onBack: () -> Unit,
     onOpenTogether: () -> Unit,
+    onLoadMedia: suspend (String) -> ByteArray?,
     onSendText: (String) -> Unit
 ) {
     var draft by remember { mutableStateOf("") }
+    var zoomedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val thumbCache = remember(chat.jid) { mutableStateMapOf<String, Bitmap>() }
+    val failedMedia = remember(chat.jid) { mutableStateMapOf<String, Boolean>() }
 
     Scaffold(
         topBar = {
@@ -1050,21 +1061,44 @@ private fun ChatDetailScreen(
                 items(messages, key = { it.id }) { msg ->
                     val isMe = msg.isFromMe
                     val body = msg.deletedOriginalBody ?: msg.bodyText
+                    val isImage = msg.mediaKind == "image" || msg.mediaKind == "sticker"
+                    val cachedBmp = if (isImage) thumbCache[msg.id] else null
+
+                    if (isImage && cachedBmp == null && failedMedia[msg.id] != true) {
+                        LaunchedEffect(chat.jid, msg.id) {
+                            val bytes = onLoadMedia(msg.id)
+                            val bmp = bytes?.let { decodeSampledBitmap(it, 720) }
+                            if (bmp != null) {
+                                if (thumbCache.size >= 24) {
+                                    thumbCache.keys.firstOrNull()?.let { thumbCache.remove(it) }
+                                }
+                                thumbCache[msg.id] = bmp
+                            } else {
+                                failedMedia[msg.id] = true
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start
                     ) {
                         val isKilat = body.trim().startsWith("[KILAT:") && body.trim().endsWith("]")
+                        val isBorderless = isImage && cachedBmp != null && body.isBlank() && msg.deletedOriginalBody == null
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = when {
+                                isBorderless -> Color.Transparent
                                 isKilat -> Color(0x33EC407A)
                                 isMe -> MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.surfaceVariant
                             },
                             modifier = Modifier.widthIn(max = 290.dp)
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Column(
+                                modifier = if (isBorderless) Modifier.padding(2.dp)
+                                else Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
                                 if (msg.deletedOriginalBody != null) {
                                     Text(
                                         "Anti-Delete Vault",
@@ -1073,15 +1107,60 @@ private fun ChatDetailScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Text(
-                                    if (isKilat) friendlyPreview(body) else body,
-                                    color = if (isMe && !isKilat) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 14.sp
-                                )
+                                if (isImage) {
+                                    if (cachedBmp != null) {
+                                        Image(
+                                            bitmap = cachedBmp.asImageBitmap(),
+                                            contentDescription = "Preview gambar",
+                                            modifier = Modifier
+                                                .widthIn(max = if (msg.mediaKind == "sticker") 160.dp else 250.dp)
+                                                .heightIn(max = 260.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { zoomedBitmap = cachedBmp }
+                                        )
+                                        if (body.isNotBlank()) Spacer(Modifier.height(4.dp))
+                                    } else if (failedMedia[msg.id] == true) {
+                                        Text(
+                                            if (msg.mediaKind == "sticker") "Stiker tidak tersedia" else "Gambar gagal dimuat",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                            Text(
+                                                if (msg.mediaKind == "sticker") "Memuat stiker..." else "Memuat gambar...",
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                } else if (!msg.mediaKind.isNullOrBlank()) {
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            "${msg.mediaKind?.uppercase()}${msg.mediaFileName?.let { " · $it" } ?: ""}",
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (body.isNotBlank()) Spacer(Modifier.height(4.dp))
+                                }
+                                if (body.isNotBlank()) {
+                                    Text(
+                                        if (isKilat) friendlyPreview(body) else body,
+                                        color = if (isMe && !isKilat) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp
+                                    )
+                                }
                                 Text(
                                     formatTime(msg.timestamp),
                                     fontSize = 10.sp,
-                                    color = if (isMe && !isKilat) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                                    color = if (isMe && !isKilat && !isBorderless) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
                                     else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1118,7 +1197,35 @@ private fun ChatDetailScreen(
             }
         }
     }
+
+    zoomedBitmap?.let { bmp ->
+        AlertDialog(
+            onDismissRequest = { zoomedBitmap = null },
+            confirmButton = { TextButton(onClick = { zoomedBitmap = null }) { Text("Tutup") } },
+            text = {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Gambar penuh",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            }
+        )
+    }
 }
+
+private fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+}.getOrNull()
 
 @Composable
 private fun KilatTogetherDialog(

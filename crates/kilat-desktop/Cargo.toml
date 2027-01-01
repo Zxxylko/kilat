@@ -20,3 +20,4 @@ serde_json.workspace = true
 rand.workspace = true
 hex.workspace = true
 subtle = "2.6"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
