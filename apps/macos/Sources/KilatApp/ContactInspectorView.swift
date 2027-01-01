@@ -321,7 +321,7 @@ struct SharedMediaThumbnailTile: View {
             Task { await vm.openSharedMediaItem(msg) }
         } label: {
             ZStack {
-                if let img = vm.imageThumbnails[msg.id] {
+                if let img = vm.galleryThumbnails[msg.id] ?? vm.imageThumbnails[msg.id] {
                     Image(nsImage: img)
                         .resizable()
                         .scaledToFill()
@@ -358,10 +358,11 @@ struct SharedMediaThumbnailTile: View {
             )
         }
         .buttonStyle(.plain)
-        .task(id: "\(msg.id)-\(vm.imageThumbnails[msg.id] == nil)") {
-            if vm.imageThumbnails[msg.id] == nil {
-                vm.requestImagePreview(for: msg, maxPixelSize: size <= 90 ? 200 : 260)
-            }
+        .task(id: msg.id) {
+            await vm.loadGalleryThumbnailIfNeeded(for: msg, maxPixelSize: size <= 90 ? 180 : 240)
+        }
+        .onDisappear {
+            vm.releaseGalleryThumbnail(for: msg.id)
         }
         .contextMenu {
             Button {

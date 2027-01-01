@@ -230,12 +230,14 @@ final class KilatViewModel: ObservableObject {
     @Published var contactTitles: [String: ContactTitleTag] = ContactTitleStore.load()
     @Published var isTitleEditorPresented: Bool = false
 
-    // Shared Media, Files & Links Gallery (loaded on-demand, freed on close)
+    // Shared Media, Files & Links Gallery (viewport-driven on-demand, zero fixed cap)
     @Published var isSharedMediaSheetPresented: Bool = false
     @Published var sharedMediaHistory: [WaMessage] = []
     @Published var isLoadingSharedMedia: Bool = false
     @Published var sharedMediaTab: String = "media"
     @Published var sharedMediaQuery: String = ""
+    @Published private(set) var galleryThumbnails: [String: NSImage] = [:]
+    private var inFlightGalleryThumbnails: Set<String> = []
     @Published var galleryPreviewImage: NSImage?
     @Published var galleryPreviewMessage: WaMessage?
     @Published var galleryPreviewLoading: Bool = false
@@ -1387,7 +1389,7 @@ final class KilatViewModel: ObservableObject {
             }
             // Show instant inline lightbox overlay inside the gallery sheet (no sheet collision!)
             galleryPreviewMessage = msg
-            galleryPreviewImage = imageThumbnails[msg.id]
+            galleryPreviewImage = galleryThumbnails[msg.id] ?? imageThumbnails[msg.id]
             galleryPreviewLoading = true
             defer { galleryPreviewLoading = false }
             guard let actor = backend, !isAppLocked else { return }
@@ -1415,10 +1417,45 @@ final class KilatViewModel: ObservableObject {
         }
     }
 
+    func loadGalleryThumbnailIfNeeded(for msg: WaMessage, maxPixelSize: Int = 240) async {
+        let kind = msg.mediaKind ?? ""
+        guard !isAppLocked,
+              kind == "image" || kind == "sticker" || kind == "video" || kind == "ptv" else { return }
+        if galleryThumbnails[msg.id] != nil { return }
+        if let cached = imageThumbnails[msg.id] {
+            galleryThumbnails[msg.id] = cached
+            return
+        }
+        guard !inFlightGalleryThumbnails.contains(msg.id) else { return }
+        inFlightGalleryThumbnails.insert(msg.id)
+        defer { inFlightGalleryThumbnails.remove(msg.id) }
+
+        guard let actor = backend, !Task.isCancelled else { return }
+        guard let data = try? await actor.downloadWhatsappMedia(chatJid: msg.chatJid, messageId: msg.id),
+              !Task.isCancelled else { return }
+        let isVideo = kind == "video" || kind == "ptv"
+        let image: NSImage?
+        if isVideo {
+            image = await SandboxedImageDecoder.decodeVideoPoster(from: data, maxPixelSize: maxPixelSize)
+        } else {
+            image = await Task.detached(priority: .userInitiated) {
+                SandboxedImageDecoder.decodeThumbnail(from: data, maxPixelSize: maxPixelSize)
+            }.value
+        }
+        guard !Task.isCancelled, !isAppLocked, let image else { return }
+        galleryThumbnails[msg.id] = image
+    }
+
+    func releaseGalleryThumbnail(for messageId: String) {
+        galleryThumbnails.removeValue(forKey: messageId)
+    }
+
     func openSharedMediaGallery(for chat: WaChat) {
         galleryErrorText = nil
         galleryPreviewImage = nil
         galleryPreviewMessage = nil
+        galleryThumbnails.removeAll(keepingCapacity: false)
+        inFlightGalleryThumbnails.removeAll()
         isSharedMediaSheetPresented = true
         isLoadingSharedMedia = true
         sharedMediaHistory = Self.deduplicateMessages(messages.reversed())
@@ -1436,13 +1473,11 @@ final class KilatViewModel: ObservableObject {
         isSharedMediaSheetPresented = false
         sharedMediaHistory = []
         sharedMediaQuery = ""
+        galleryThumbnails.removeAll(keepingCapacity: false)
+        inFlightGalleryThumbnails.removeAll()
         galleryPreviewImage = nil
         galleryPreviewMessage = nil
         galleryErrorText = nil
-        while imageThumbnailOrder.count > 16 {
-            let oldest = imageThumbnailOrder.removeFirst()
-            imageThumbnails.removeValue(forKey: oldest)
-        }
     }
 
     func runGlobalFtsSearch(_ query: String) async {
