@@ -79,7 +79,9 @@ private fun KilatAndroidApp(dataDir: String) {
     var messages by remember { mutableStateOf<List<WaMessage>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var phoneInput by remember { mutableStateOf("") }
-    var localError by remember { mutableStateOf<String?>(null) }
+    var initError by remember { mutableStateOf<String?>(null) }
+    var pairError by remember { mutableStateOf<String?>(null) }
+    var initAttempt by remember { mutableIntStateOf(0) }
     var isRequestingCode by remember { mutableStateOf(false) }
     var isRefreshingQr by remember { mutableStateOf(false) }
     var showVault by remember { mutableStateOf(false) }
@@ -112,34 +114,60 @@ private fun KilatAndroidApp(dataDir: String) {
         }
     }
 
-    // Bootstrap KilatClient + realtime update loop
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            try {
-                val c = KilatClient.openWithKeychain("default", dataDir)
-                client = c
-                val initial = c.startWhatsapp(false)
-                snapshot = initial
-                chats = runCatching { c.listWhatsappChats() }.getOrDefault(emptyList())
+    // Bootstrap KilatClient + realtime update loop (retryable via initAttempt).
+    LaunchedEffect(initAttempt) {
+        initError = null
+        val loadedClient: KilatClient
+        try {
+            loadedClient = withContext(Dispatchers.IO) {
+                KilatClient.openWithKeychain("default", dataDir)
+            }
+            client = loadedClient
+        } catch (t: Throwable) {
+            val detail = buildString {
+                append(t::class.simpleName ?: "Error")
+                val msg = t.message?.takeIf { it.isNotBlank() }
+                if (msg != null) append(": ").append(msg)
+                val causeMsg = t.cause?.message?.takeIf { it.isNotBlank() }
+                if (causeMsg != null && causeMsg != msg) append(" (").append(causeMsg).append(")")
+            }
+            initError = detail
+            return@LaunchedEffect
+        }
 
-                var rev = initial.revision
-                while (isActive) {
-                    val next = c.waitForWhatsappUpdate(rev, 25_000UL)
-                    rev = next.revision
-                    snapshot = next
-                    if (next.phase == "connected" || next.phase == "syncing") {
-                        chats = runCatching { c.listWhatsappChats() }.getOrDefault(chats)
-                        val cur = selectedChat
-                        if (cur != null) {
-                            messages = runCatching {
-                                c.listWhatsappMessages(cur.jid, 50U, null)
-                            }.getOrDefault(messages)
+        try {
+            val initial = withContext(Dispatchers.IO) { loadedClient.startWhatsapp(false) }
+            val initialChats = withContext(Dispatchers.IO) {
+                runCatching { loadedClient.listWhatsappChats() }.getOrDefault(emptyList())
+            }
+            snapshot = initial
+            chats = initialChats
+
+            var rev = initial.revision
+            while (isActive) {
+                val next = withContext(Dispatchers.IO) {
+                    loadedClient.waitForWhatsappUpdate(rev, 25_000UL)
+                }
+                rev = next.revision
+                snapshot = next
+                if (next.phase == "connected" || next.phase == "syncing") {
+                    val refreshedChats = withContext(Dispatchers.IO) {
+                        runCatching { loadedClient.listWhatsappChats() }.getOrNull()
+                    }
+                    if (refreshedChats != null) chats = refreshedChats
+                    val cur = selectedChat
+                    if (cur != null) {
+                        val refreshedMsgs = withContext(Dispatchers.IO) {
+                            runCatching {
+                                loadedClient.listWhatsappMessages(cur.jid, 50U, null)
+                            }.getOrNull()
                         }
+                        if (refreshedMsgs != null) messages = refreshedMsgs
                     }
                 }
-            } catch (t: Throwable) {
-                localError = t.message ?: "Gagal memulai mesin enkripsi kilat-core"
             }
+        } catch (t: Throwable) {
+            pairError = "${t::class.simpleName ?: "Error"}: ${t.message ?: "Koneksi WhatsApp gagal"}"
         }
     }
 
@@ -147,60 +175,80 @@ private fun KilatAndroidApp(dataDir: String) {
     LaunchedEffect(selectedChat?.jid) {
         val c = client ?: return@LaunchedEffect
         val chat = selectedChat ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            messages = runCatching { c.listWhatsappMessages(chat.jid, 50U, null) }.getOrDefault(emptyList())
-            activeTrust = runCatching { c.evaluateCallerTrust(chat.jid) }.getOrNull()
-            runCatching { c.markWhatsappChatRead(chat.jid) }
-            chats = runCatching { c.listWhatsappChats() }.getOrDefault(chats)
+        val loadedMsgs = withContext(Dispatchers.IO) {
+            runCatching { c.listWhatsappMessages(chat.jid, 50U, null) }.getOrDefault(emptyList())
         }
+        val trust = withContext(Dispatchers.IO) {
+            runCatching { c.evaluateCallerTrust(chat.jid) }.getOrNull()
+        }
+        withContext(Dispatchers.IO) { runCatching { c.markWhatsappChatRead(chat.jid) } }
+        val refreshedChats = withContext(Dispatchers.IO) {
+            runCatching { c.listWhatsappChats() }.getOrDefault(chats)
+        }
+        messages = loadedMsgs
+        activeTrust = trust
+        chats = refreshedChats
     }
 
-    val phase = snapshot?.phase ?: "connecting"
+    val phase = snapshot?.phase ?: if (initError != null) "error" else "connecting"
     val isReady = phase == "connected" || (phase == "syncing" && chats.isNotEmpty())
-    val visibleError = localError ?: snapshot?.errorMessage?.takeIf { it.isNotBlank() }
+    // Always preserve initError separately so tapping a button never hides the real root cause.
+    val visibleError = initError ?: pairError ?: snapshot?.errorMessage?.takeIf { it.isNotBlank() }
 
     if (!isReady) {
         PairingScreen(
             snapshot = snapshot,
+            engineReady = client != null,
+            hasInitError = initError != null,
             phoneInput = phoneInput,
             errorText = visibleError,
             isRequestingCode = isRequestingCode,
             isRefreshingQr = isRefreshingQr,
-            onDismissError = { localError = null },
+            onDismissError = {
+                if (initError == null) pairError = null
+            },
+            onRetryInit = {
+                initError = null
+                pairError = null
+                initAttempt++
+            },
             onPhoneChange = {
                 phoneInput = it
-                if (localError != null) localError = null
+                if (pairError != null) pairError = null
             },
             onRequestPairCode = {
-                val c = client ?: run {
-                    localError = "Mesin Kilat belum siap, tunggu sebentar lalu coba lagi."
-                    return@PairingScreen
-                }
+                val c = client ?: return@PairingScreen
                 val normalized = normalizePhonePreview(phoneInput)
                 if (normalized.length < 8) {
-                    localError = "Masukkan nomor WhatsApp lengkap (contoh: 081234567890 atau 6281234567890)."
+                    pairError = "Masukkan nomor WhatsApp lengkap (contoh: 081234567890 atau 6281234567890)."
                     return@PairingScreen
                 }
-                localError = null
+                pairError = null
                 isRequestingCode = true
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        snapshot = c.startWhatsappPairCode(normalized)
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { c.startWhatsappPairCode(normalized) }
+                    }
+                    result.onSuccess { snap ->
+                        snapshot = snap
                     }.onFailure { err ->
-                        localError = err.message ?: "Gagal meminta kode tautan dari WhatsApp."
+                        pairError = "${err::class.simpleName ?: "Error"}: ${err.message ?: "Gagal meminta kode tautan."}"
                         isRequestingCode = false
                     }
                 }
             },
             onRefreshQr = {
                 val c = client ?: return@PairingScreen
-                localError = null
+                pairError = null
                 isRefreshingQr = true
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        snapshot = c.startWhatsapp(true)
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { c.startWhatsapp(true) }
+                    }
+                    result.onSuccess { snap ->
+                        snapshot = snap
                     }.onFailure { err ->
-                        localError = err.message ?: "Gagal memuat ulang kode QR."
+                        pairError = "${err::class.simpleName ?: "Error"}: ${err.message ?: "Gagal memuat ulang kode QR."}"
                         isRefreshingQr = false
                     }
                 }
@@ -212,9 +260,10 @@ private fun KilatAndroidApp(dataDir: String) {
     if (showVault) {
         LaunchedEffect(Unit) {
             val c = client ?: return@LaunchedEffect
-            withContext(Dispatchers.IO) {
-                vaultItems = runCatching { c.listVaultItems("all", "") }.getOrDefault(emptyList())
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { c.listVaultItems("all", "") }.getOrDefault(emptyList())
             }
+            vaultItems = loaded
         }
         VaultScreen(items = vaultItems, onBack = { showVault = false })
         return
@@ -230,12 +279,20 @@ private fun KilatAndroidApp(dataDir: String) {
             onOpenTogether = { showTogether = true },
             onSendText = { text ->
                 val c = client ?: return@ChatDetailScreen
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        c.sendWhatsappText(currentChat.jid, text)
-                        messages = c.listWhatsappMessages(currentChat.jid, 50U, null)
-                        chats = c.listWhatsappChats()
-                    }.onFailure { localError = it.message }
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            c.sendWhatsappText(currentChat.jid, text)
+                            Pair(
+                                c.listWhatsappMessages(currentChat.jid, 50U, null),
+                                c.listWhatsappChats()
+                            )
+                        }
+                    }
+                    res.onSuccess { (m, ch) ->
+                        messages = m
+                        chats = ch
+                    }.onFailure { pairError = it.message }
                 }
             }
         )
@@ -245,11 +302,14 @@ private fun KilatAndroidApp(dataDir: String) {
                 onSendToken = { token ->
                     val c = client ?: return@KilatTogetherDialog
                     showTogether = false
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            c.sendWhatsappText(currentChat.jid, token)
-                            messages = c.listWhatsappMessages(currentChat.jid, 50U, null)
+                    scope.launch {
+                        val updated = withContext(Dispatchers.IO) {
+                            runCatching {
+                                c.sendWhatsappText(currentChat.jid, token)
+                                c.listWhatsappMessages(currentChat.jid, 50U, null)
+                            }.getOrNull()
                         }
+                        if (updated != null) messages = updated
                     }
                 }
             )
@@ -265,9 +325,14 @@ private fun KilatAndroidApp(dataDir: String) {
             onOpenVault = { showVault = true },
             onRefresh = {
                 val c = client ?: return@ChatListScreen
-                scope.launch(Dispatchers.IO) {
-                    chats = runCatching { c.listWhatsappChats() }.getOrDefault(chats)
-                    runCatching { snapshot = c.startWhatsapp(false) }
+                scope.launch {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        val ch = runCatching { c.listWhatsappChats() }.getOrDefault(chats)
+                        val sn = runCatching { c.startWhatsapp(false) }.getOrNull()
+                        Pair(ch, sn)
+                    }
+                    chats = refreshed.first
+                    if (refreshed.second != null) snapshot = refreshed.second
                 }
             }
         )
@@ -278,11 +343,14 @@ private fun KilatAndroidApp(dataDir: String) {
 @Composable
 private fun PairingScreen(
     snapshot: WaSessionSnapshot?,
+    engineReady: Boolean,
+    hasInitError: Boolean,
     phoneInput: String,
     errorText: String?,
     isRequestingCode: Boolean,
     isRefreshingQr: Boolean,
     onDismissError: () -> Unit,
+    onRetryInit: () -> Unit,
     onPhoneChange: (String) -> Unit,
     onRequestPairCode: () -> Unit,
     onRefreshQr: () -> Unit
@@ -291,11 +359,12 @@ private fun PairingScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var copiedNotice by remember { mutableStateOf(false) }
+    var errorCopied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val scrollState = rememberScrollState()
 
-    val phase = snapshot?.phase ?: "connecting"
+    val phase = snapshot?.phase ?: if (hasInitError) "error" else "connecting"
     val normalizedPhone = remember(phoneInput) { normalizePhonePreview(phoneInput) }
 
     LaunchedEffect(Unit) {
@@ -309,6 +378,13 @@ private fun PairingScreen(
         if (copiedNotice) {
             delay(2500L)
             copiedNotice = false
+        }
+    }
+
+    LaunchedEffect(errorCopied) {
+        if (errorCopied) {
+            delay(2000L)
+            errorCopied = false
         }
     }
 
@@ -354,6 +430,29 @@ private fun PairingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+
+            // Engine readiness pill
+            Surface(
+                tonalElevation = 1.dp,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!engineReady && !hasInitError) {
+                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = KilatAccent)
+                        Text("Menyiapkan mesin enkripsi...", style = MaterialTheme.typography.labelSmall)
+                    } else if (hasInitError) {
+                        Icon(Icons.Default.ErrorOutline, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+                        Text("Mesin enkripsi gagal dimulai", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(KilatAccent))
+                        Text("Mesin siap · ${friendlyPhaseLabel(phase)}", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
 
             // Phase banner while syncing after successful link
             if (phase == "syncing") {
@@ -407,44 +506,66 @@ private fun PairingScreen(
                 ) { Text("Scan QR") }
             }
 
-            // Visible error card for BOTH local errors and Rust/WhatsApp errors
+            // Visible error card for BOTH native init errors and Rust/WhatsApp errors
             if (!errorText.isNullOrBlank()) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            Icons.Default.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Tautan belum berhasil",
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Text(
-                                errorText,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        IconButton(onClick = onDismissError, modifier = Modifier.size(24.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Tutup error",
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(16.dp)
+                                Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (hasInitError) "Gagal memulai Kilat di HP" else "Tautan belum berhasil",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Text(
+                                    errorText,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (!hasInitError) {
+                                IconButton(onClick = onDismissError, modifier = Modifier.size(24.dp)) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Tutup error",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (hasInitError) {
+                                Button(onClick = onRetryInit, modifier = Modifier.height(34.dp)) {
+                                    Text("Coba Ulang", fontSize = 12.sp)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(errorText))
+                                    errorCopied = true
+                                },
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(if (errorCopied) "Error Tersalin" else "Salin Error", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -488,10 +609,18 @@ private fun PairingScreen(
 
                         Button(
                             onClick = onRequestPairCode,
-                            enabled = !isRequestingCode && normalizedPhone.length >= 8,
+                            enabled = engineReady && !isRequestingCode && normalizedPhone.length >= 8,
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            if (isRequestingCode) {
+                            if (!engineReady && !hasInitError) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("Menyiapkan Kilat...")
+                            } else if (isRequestingCode) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
@@ -530,7 +659,7 @@ private fun PairingScreen(
                                     )
                                     if (snapshot.pairCodeExpiresAtMs > 0L) {
                                         Text(
-                                            if (remainSecs > 0L) "Berlaku ${remainSecs} detik lagi" else "Kode kedaluwarsa — minta kode baru",
+                                            if (remainSecs > 0L) "Berlaku $remainSecs detik lagi" else "Kode kedaluwarsa — minta kode baru",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (remainSecs > 15L) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                         )
@@ -618,7 +747,7 @@ private fun PairingScreen(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
-                            } else if (phase == "qr_expired" || phase == "error" || phase == "logged_out") {
+                            } else if (phase == "qr_expired" || phase == "error" || phase == "logged_out" || hasInitError) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -665,13 +794,19 @@ private fun PairingScreen(
                         }
 
                         OutlinedButton(
-                            onClick = onRefreshQr,
-                            enabled = !isRefreshingQr,
+                            onClick = if (hasInitError) onRetryInit else onRefreshQr,
+                            enabled = !isRefreshingQr && (engineReady || hasInitError),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (isRefreshingQr) "Memuat ulang..." else "Muat Ulang Kode QR")
+                            Text(
+                                when {
+                                    hasInitError -> "Coba Ulang Mesin"
+                                    isRefreshingQr -> "Memuat ulang..."
+                                    else -> "Muat Ulang Kode QR"
+                                }
+                            )
                         }
                     }
                 }

@@ -75,10 +75,31 @@ async fn index_handler(State(st): State<Arc<AppState>>) -> impl IntoResponse {
 struct StatusResp {
     phase: String,
     qr_code: Option<String>,
+    qr_expires_at_ms: i64,
     pair_code: Option<String>,
+    pair_code_expires_at_ms: i64,
+    account_jid: Option<String>,
     push_name: Option<String>,
     sync_progress: i32,
+    synced_chats: i64,
     error_message: Option<String>,
+}
+
+impl From<kilat_core::whatsapp::WaSessionSnapshot> for StatusResp {
+    fn from(s: kilat_core::whatsapp::WaSessionSnapshot) -> Self {
+        Self {
+            phase: s.phase,
+            qr_code: s.qr_code,
+            qr_expires_at_ms: s.qr_expires_at_ms,
+            pair_code: s.pair_code,
+            pair_code_expires_at_ms: s.pair_code_expires_at_ms,
+            account_jid: s.account_jid,
+            push_name: s.push_name,
+            sync_progress: s.sync_progress,
+            synced_chats: s.synced_chats,
+            error_message: s.error_message,
+        }
+    }
 }
 
 async fn api_status(
@@ -88,15 +109,7 @@ async fn api_status(
     if !verify_token(&headers, &st.session_token) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    let s = st.client.whatsapp_snapshot();
-    Ok(Json(StatusResp {
-        phase: s.phase,
-        qr_code: s.qr_code,
-        pair_code: s.pair_code,
-        push_name: s.push_name,
-        sync_progress: s.sync_progress,
-        error_message: s.error_message,
-    }))
+    Ok(Json(st.client.whatsapp_snapshot().into()))
 }
 
 #[derive(Deserialize)]
@@ -125,14 +138,7 @@ async fn api_pair(
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
-    Ok(Json(StatusResp {
-        phase: res.phase,
-        qr_code: res.qr_code,
-        pair_code: res.pair_code,
-        push_name: res.push_name,
-        sync_progress: res.sync_progress,
-        error_message: res.error_message,
-    }))
+    Ok(Json(res.into()))
 }
 
 #[derive(Serialize)]
