@@ -251,6 +251,15 @@
   #lockOverlay { position: fixed; inset: 0; background: var(--bg); z-index: 600; display: none; align-items: center; justify-content: center; }
   #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.86); display: none; align-items: center; justify-content: center; z-index: 500; padding: 24px; cursor: zoom-out; }
   #lightbox img { max-width: 92vw; max-height: 90vh; border-radius: 12px; }
+  #callOverlay { position: fixed; top: 18px; right: 18px; width: 310px; background: rgba(34,36,41,.94); backdrop-filter: blur(22px) saturate(160%); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 16px; box-shadow: 0 18px 46px rgba(0,0,0,.52); z-index: 450; display: none; flex-direction: column; align-items: center; gap: 10px; animation: popIn .18s cubic-bezier(.22,1,.36,1); }
+  body.light #callOverlay { background: rgba(255,255,255,.95); border-color: rgba(0,0,0,.10); }
+  .call-actions { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 4px; }
+  .call-btn { width: 44px; height: 44px; border-radius: 50%; border: none; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: transform .12s, opacity .12s; }
+  .call-btn:hover { transform: scale(1.06); }
+  .call-btn.accept { background: #34c759; }
+  .call-btn.hangup { background: #ff453a; }
+  .call-btn.mute { background: rgba(255,255,255,.14); color: var(--text); }
+  .call-btn.mute.active { background: #f59e0b; color: #fff; }
 </style>
 </head>
 <body>
@@ -315,6 +324,12 @@
   </div>
 </div>
 <div id="toast"></div>
+<div id="callOverlay">
+  <div id="callAvatar" class="avatar lg" style="width:52px;height:52px;font-size:17px">K</div>
+  <div id="callName" style="font-size:14.5px;font-weight:600;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kilat</div>
+  <div id="callStatus" class="hint" style="font-variant-numeric:tabular-nums">Memanggil...</div>
+  <div id="callActions" class="call-actions"></div>
+</div>
 <input type="file" id="hiddenFileInput" style="display:none" />
 
 <script>
@@ -1090,6 +1105,7 @@ async function selectChat(jid, title, isGroup) {
         </div>
       </div>
       <div class="head-actions">
+        ${!activeIsGroup ? `<button class="ghost-icon" id="voiceCallBtn" title="Panggilan Suara"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>` : ""}
         <button class="ghost-icon" id="moreChatBtn" title="Menu percakapan">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="15.5" cy="12" r="1" fill="currentColor"/></svg>
         </button>
@@ -1133,6 +1149,8 @@ async function selectChat(jid, title, isGroup) {
     </div>`;
 
   const moreBtn = document.getElementById("moreChatBtn");
+  const vcBtn = document.getElementById("voiceCallBtn");
+  if (vcBtn) vcBtn.onclick = () => startVoiceCall(jid, title);
   moreBtn.onclick = e => {
     const r = e.currentTarget.getBoundingClientRect();
     const cur = chats.find(c => c.jid === jid) || {};
@@ -2112,6 +2130,236 @@ async function pruneVault() {
   toast("Item lama (>30 hari) dibersihkan"); openVault();
 }
 
+// --- Voice Call (16 kHz mono i16 PCM loopback bridge to kilat-core VoIP) ---
+const SVG_PHONE_OFF = `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>`;
+const SVG_PHONE_ON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
+const SVG_MIC = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>`;
+const SVG_MIC_OFF = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/></svg>`;
+
+let callState = { active: false, incomingId: null, peer: "", phase: "idle", muted: false, connectedAt: 0 };
+let callPollTimer = null;
+let callTickTimer = null;
+let callRingTimer = null;
+let callRingCtx = null;
+let callAudioCtx = null;
+let callMicStream = null;
+let callProcNode = null;
+let callOutRunning = false;
+let callNextPlayTime = 0;
+
+function playTone(freq, dur, vol = 0.06) {
+  try {
+    if (!callRingCtx) callRingCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (callRingCtx.state === "suspended") callRingCtx.resume();
+    const osc = callRingCtx.createOscillator();
+    const gain = callRingCtx.createGain();
+    osc.type = "sine"; osc.frequency.value = freq;
+    gain.gain.value = vol;
+    osc.connect(gain); gain.connect(callRingCtx.destination);
+    const t = callRingCtx.currentTime;
+    osc.start(t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.stop(t + dur + 0.02);
+  } catch (_) {}
+}
+
+function startRingtone(isIncoming) {
+  stopRingtone();
+  const chime = () => {
+    if (isIncoming) { playTone(523.25, 0.28, 0.07); setTimeout(() => playTone(659.25, 0.35, 0.07), 220); }
+    else { playTone(440, 0.45, 0.045); }
+  };
+  chime();
+  callRingTimer = setInterval(chime, isIncoming ? 2400 : 2800);
+}
+
+function stopRingtone() {
+  if (callRingTimer) { clearInterval(callRingTimer); callRingTimer = null; }
+}
+
+function renderCallOverlay() {
+  const ov = document.getElementById("callOverlay");
+  if (!ov) return;
+  if (!callState.active && !callState.incomingId) {
+    ov.style.display = "none"; return;
+  }
+  ov.style.display = "flex";
+  const av = document.getElementById("callAvatar");
+  av.style.background = avatarColor(callState.peer || "K");
+  av.textContent = initials(callState.peer || "K");
+  document.getElementById("callName").textContent = callState.peer || "Panggilan WhatsApp";
+  const st = document.getElementById("callStatus");
+  const act = document.getElementById("callActions");
+
+  if (!callState.active && callState.incomingId) {
+    st.textContent = "Panggilan suara masuk...";
+    act.innerHTML = `<button class="call-btn hangup" id="cbReject" title="Tolak">${SVG_PHONE_OFF}</button>
+                     <button class="call-btn accept" id="cbAccept" title="Angkat">${SVG_PHONE_ON}</button>`;
+    act.querySelector("#cbReject").onclick = rejectIncomingCall;
+    act.querySelector("#cbAccept").onclick = acceptIncomingCall;
+    return;
+  }
+  if (callState.phase === "connected" && callState.connectedAt > 0) {
+    const secs = Math.max(0, Math.floor((Date.now() - callState.connectedAt) / 1000));
+    st.textContent = String(Math.floor(secs / 60)).padStart(2,"0") + ":" + String(secs % 60).padStart(2,"0");
+  } else if (callState.phase === "connecting") {
+    st.textContent = "Menghubungkan...";
+  } else {
+    st.textContent = "Memanggil...";
+  }
+  act.innerHTML = `<button class="call-btn mute ${callState.muted ? "active" : ""}" id="cbMute" title="${callState.muted ? "Nyalakan mic" : "Bisukan mic"}">${callState.muted ? SVG_MIC_OFF : SVG_MIC}</button>
+                   <button class="call-btn hangup" id="cbHangup" title="Tutup panggilan">${SVG_PHONE_OFF}</button>`;
+  act.querySelector("#cbMute").onclick = toggleCallMute;
+  act.querySelector("#cbHangup").onclick = hangupVoiceCall;
+}
+
+async function startCallAudioBridge() {
+  stopCallAudioBridge();
+  try {
+    callAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (callAudioCtx.state === "suspended") await callAudioCtx.resume();
+    callNextPlayTime = callAudioCtx.currentTime + 0.06;
+
+    // 1. Capture microphone -> downsample to 16 kHz mono i16 -> POST /api/call/audio-in
+    callMicStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const src = callAudioCtx.createMediaStreamSource(callMicStream);
+    callProcNode = callAudioCtx.createScriptProcessor(2048, 1, 1);
+    const inRate = callAudioCtx.sampleRate;
+    const ratio = inRate / 16000;
+    callProcNode.onaudioprocess = e => {
+      if (!callState.active || callState.muted || callState.phase !== "connected") return;
+      const input = e.inputBuffer.getChannelData(0);
+      const outLen = Math.floor(input.length / ratio);
+      if (outLen <= 0) return;
+      const pcm = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const s = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)] || 0));
+        pcm[i] = s < 0 ? s * 32768 : s * 32767;
+      }
+      fetch("/api/call/audio-in", {
+        method: "POST",
+        headers: { "X-Kilat-Token": TOKEN, "Content-Type": "application/octet-stream" },
+        body: pcm.buffer
+      }).catch(() => {});
+    };
+    src.connect(callProcNode);
+    const zero = callAudioCtx.createGain(); zero.gain.value = 0;
+    callProcNode.connect(zero); zero.connect(callAudioCtx.destination);
+
+    // 2. Fetch remote PCM -> play on speaker at 16 kHz
+    callOutRunning = true;
+    (async () => {
+      while (callOutRunning && callState.active && callAudioCtx) {
+        try {
+          const res = await fetch("/api/call/audio-out", { headers: { "X-Kilat-Token": TOKEN } });
+          if (!res.ok) { await new Promise(r => setTimeout(r, 80)); continue; }
+          const buf = await res.arrayBuffer();
+          if (buf.byteLength < 2 || !callOutRunning || !callAudioCtx) continue;
+          const pcm = new Int16Array(buf);
+          const ab = callAudioCtx.createBuffer(1, pcm.length, 16000);
+          const ch = ab.getChannelData(0);
+          for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+          const bs = callAudioCtx.createBufferSource();
+          bs.buffer = ab;
+          bs.connect(callAudioCtx.destination);
+          const now = callAudioCtx.currentTime;
+          if (callNextPlayTime < now) callNextPlayTime = now + 0.03;
+          bs.start(callNextPlayTime);
+          callNextPlayTime += ab.duration;
+        } catch (_) {
+          await new Promise(r => setTimeout(r, 80));
+        }
+      }
+    })();
+  } catch (e) {
+    toast("Izin mikrofon gagal: " + e.message);
+  }
+}
+
+function stopCallAudioBridge() {
+  callOutRunning = false;
+  if (callProcNode) { try { callProcNode.disconnect(); } catch (_) {} callProcNode = null; }
+  if (callMicStream) { callMicStream.getTracks().forEach(t => t.stop()); callMicStream = null; }
+  if (callAudioCtx) { try { callAudioCtx.close(); } catch (_) {} callAudioCtx = null; }
+}
+
+function cleanupCallUI(message) {
+  stopRingtone();
+  stopCallAudioBridge();
+  if (callPollTimer) { clearInterval(callPollTimer); callPollTimer = null; }
+  if (callTickTimer) { clearInterval(callTickTimer); callTickTimer = null; }
+  callState = { active: false, incomingId: null, peer: "", phase: "idle", muted: false, connectedAt: 0 };
+  renderCallOverlay();
+  if (message) toast(message);
+}
+
+function startCallPolling() {
+  if (callPollTimer) clearInterval(callPollTimer);
+  if (callTickTimer) clearInterval(callTickTimer);
+  callTickTimer = setInterval(() => { if (callState.active && callState.phase === "connected") renderCallOverlay(); }, 500);
+  callPollTimer = setInterval(async () => {
+    try {
+      const st = await api("/api/call/state");
+      if (!callState.active) return;
+      const prevPhase = callState.phase;
+      callState.phase = st.phase || "idle";
+      if (callState.phase === "connected" && prevPhase !== "connected") {
+        stopRingtone();
+        callState.connectedAt = Date.now();
+        startCallAudioBridge();
+      } else if (callState.phase === "ended" || callState.phase === "idle") {
+        cleanupCallUI(st.last_error || "Panggilan berakhir");
+        return;
+      }
+      renderCallOverlay();
+    } catch (_) {}
+  }, 500);
+}
+
+async function startVoiceCall(jid, title) {
+  if (callState.active) return;
+  callState = { active: true, incomingId: null, peer: title, phase: "ringing", muted: false, connectedAt: 0 };
+  renderCallOverlay();
+  startRingtone(false);
+  try {
+    await api("/api/call/start", { method: "POST", body: JSON.stringify({ jid }) });
+    startCallPolling();
+  } catch (e) {
+    cleanupCallUI("Gagal memanggil: " + e.message);
+  }
+}
+
+async function acceptIncomingCall() {
+  stopRingtone();
+  callState.active = true;
+  callState.incomingId = null;
+  callState.phase = "connecting";
+  callState.connectedAt = 0;
+  renderCallOverlay();
+  try {
+    await api("/api/call/accept", { method: "POST" });
+    startCallPolling();
+  } catch (e) {
+    cleanupCallUI("Gagal mengangkat: " + e.message);
+  }
+}
+
+async function rejectIncomingCall() {
+  cleanupCallUI();
+  try { await api("/api/call/reject", { method: "POST" }); } catch (_) {}
+}
+
+async function hangupVoiceCall() {
+  cleanupCallUI("Panggilan ditutup");
+  try { await api("/api/call/hangup", { method: "POST" }); } catch (_) {}
+}
+
+async function toggleCallMute() {
+  callState.muted = !callState.muted;
+  renderCallOverlay();
+  try { await api("/api/call/mute", { method: "POST", body: JSON.stringify({ muted: callState.muted }) }); } catch (_) {}
+}
+
 function applyStatusSnapshot(s) {
   lastStatus = s;
   if (s.revision) lastRevision = s.revision;
@@ -2126,6 +2374,19 @@ function applyStatusSnapshot(s) {
   if (activeJid && typingByJid[activeJid]) {
     const tl = document.getElementById("trustLine");
     if (tl) tl.innerHTML = `<span class="typing-txt">${esc(typingByJid[activeJid])}</span>`;
+  }
+  // Incoming call detection (never collides with active outgoing call)
+  if (!callState.active) {
+    if (s.incoming_call_id && s.incoming_call_id !== callState.incomingId) {
+      callState.incomingId = s.incoming_call_id;
+      callState.peer = s.incoming_call_from || s.incoming_call_jid || "Panggilan Masuk";
+      renderCallOverlay();
+      startRingtone(true);
+    } else if (!s.incoming_call_id && callState.incomingId) {
+      callState.incomingId = null;
+      stopRingtone();
+      renderCallOverlay();
+    }
   }
 }
 

@@ -12,7 +12,7 @@ path = "src/main.rs"
 vendored-openssl = ["kilat-core/vendored-openssl"]
 
 [dependencies]
-kilat-core = { path = "../kilat-core", default-features = false }
+kilat-core = { path = "../kilat-core", default-features = false, features = ["voip"] }
 axum.workspace = true
 tokio.workspace = true
 serde.workspace = true

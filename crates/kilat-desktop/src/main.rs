@@ -131,6 +131,10 @@ struct StatusResp {
     sync_progress: i32,
     synced_chats: i64,
     typing_entries: Vec<String>,
+    incoming_call_id: Option<String>,
+    incoming_call_from: Option<String>,
+    incoming_call_jid: Option<String>,
+    incoming_call_is_video: bool,
     revision: u64,
     error_message: Option<String>,
 }
@@ -148,6 +152,10 @@ impl From<kilat_core::whatsapp::WaSessionSnapshot> for StatusResp {
             sync_progress: s.sync_progress,
             synced_chats: s.synced_chats,
             typing_entries: s.typing_entries,
+            incoming_call_id: s.incoming_call_id,
+            incoming_call_from: s.incoming_call_from,
+            incoming_call_jid: s.incoming_call_jid,
+            incoming_call_is_video: s.incoming_call_is_video,
             revision: s.revision,
             error_message: s.error_message,
         }
@@ -1210,6 +1218,161 @@ async fn api_shared_media(
     Ok(Json(out))
 }
 
+#[derive(Serialize)]
+struct CallStateDto {
+    phase: String,
+    last_error: Option<String>,
+    incoming_call_id: Option<String>,
+    incoming_call_from: Option<String>,
+    incoming_call_jid: Option<String>,
+    incoming_call_is_video: bool,
+}
+
+async fn api_call_state(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<CallStateDto>, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let snap = st.client.whatsapp_snapshot();
+    Ok(Json(CallStateDto {
+        phase: st.client.get_whatsapp_call_phase(),
+        last_error: st.client.get_whatsapp_call_last_error(),
+        incoming_call_id: snap.incoming_call_id,
+        incoming_call_from: snap.incoming_call_from,
+        incoming_call_jid: snap.incoming_call_jid,
+        incoming_call_is_video: snap.incoming_call_is_video,
+    }))
+}
+
+#[derive(Deserialize)]
+struct CallStartReq {
+    jid: String,
+}
+
+async fn api_call_start(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<CallStartReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    let call_id = tokio::task::spawn_blocking(move || client.start_whatsapp_call(req.jid, false))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "call_id": call_id })))
+}
+
+async fn api_call_accept(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    let call_id = tokio::task::spawn_blocking(move || client.accept_whatsapp_call(false))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "call_id": call_id })))
+}
+
+async fn api_call_reject(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    tokio::task::spawn_blocking(move || client.reject_whatsapp_call())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn api_call_hangup(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let client = st.client.clone();
+    let _ = tokio::task::spawn_blocking(move || client.hangup_whatsapp_call()).await;
+    Ok(StatusCode::OK)
+}
+
+#[derive(Deserialize)]
+struct CallMuteReq {
+    muted: bool,
+}
+
+async fn api_call_mute(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<CallMuteReq>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    tokio::task::spawn_blocking(move || client.set_whatsapp_call_muted(req.muted))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn api_call_audio_out(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let client = st.client.clone();
+    let samples = tokio::task::spawn_blocking(move || client.pop_call_audio_pcm(80))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut bytes = Vec::with_capacity(samples.len() * 2);
+    for s in samples {
+        bytes.extend_from_slice(&s.to_le_bytes());
+    }
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn api_call_audio_in(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<StatusCode, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if body.len() >= 2 {
+        let mut samples = Vec::with_capacity(body.len() / 2);
+        for chunk in body.chunks_exact(2) {
+            samples.push(i16::from_le_bytes([chunk[0], chunk[1]]));
+        }
+        st.client.push_call_audio_pcm(samples);
+    }
+    Ok(StatusCode::OK)
+}
+
 async fn api_url_xray(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1319,6 +1482,14 @@ async fn main() {
         .route("/api/tool-action", post(api_tool_action))
         .route("/api/revisions", get(api_revisions))
         .route("/api/url-xray", get(api_url_xray))
+        .route("/api/call/state", get(api_call_state))
+        .route("/api/call/start", post(api_call_start))
+        .route("/api/call/accept", post(api_call_accept))
+        .route("/api/call/reject", post(api_call_reject))
+        .route("/api/call/hangup", post(api_call_hangup))
+        .route("/api/call/mute", post(api_call_mute))
+        .route("/api/call/audio-out", get(api_call_audio_out))
+        .route("/api/call/audio-in", post(api_call_audio_in))
         .layer(DefaultBodyLimit::max(36 * 1024 * 1024))
         .with_state(state);
 
