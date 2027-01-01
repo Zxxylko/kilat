@@ -1,3 +1,4 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 //! `kilat-desktop`: Ultra-lightweight cross-platform desktop app for Windows & Linux
 //! powered by `kilat-core` (WhatsApp E2EE + SQLCipher + Cyber Shield + Safe Vault + Kilat Together).
 //!
@@ -23,11 +24,14 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
 const EMBEDDED_UI_HTML: &str = include_str!("ui.html");
+const EMBEDDED_ICON_ICO: &[u8] = include_bytes!("../assets/kilat.ico");
 const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+const MAX_THUMB_BYTES: usize = 512 * 1024;
 
 struct AppState {
     client: Arc<KilatClient>,
     session_token: String,
+    data_dir: PathBuf,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -1064,6 +1068,148 @@ async fn api_revisions(
     ))
 }
 
+async fn api_icon_ico() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/x-icon"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        EMBEDDED_ICON_ICO,
+    )
+}
+
+fn thumb_cache_path(data_dir: &std::path::Path, msg_id: &str) -> PathBuf {
+    let safe: String = msg_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .take(96)
+        .collect();
+    data_dir.join("thumb_cache").join(format!("{safe}.jpg"))
+}
+
+async fn api_thumb(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let msg_id = params.get("msg").cloned().unwrap_or_default();
+    if msg_id.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let path = thumb_cache_path(&st.data_dir, &msg_id);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) if !bytes.is_empty() => Ok((
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (header::CACHE_CONTROL, "private, max-age=86400"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response()),
+        _ => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+#[derive(Deserialize)]
+struct ThumbPutReq {
+    msg_id: String,
+    data_b64: String,
+}
+
+async fn api_thumb_put(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<ThumbPutReq>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let bytes = decode_base64_simple(&req.data_b64).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    if bytes.is_empty() || bytes.len() > MAX_THUMB_BYTES {
+        return Err((StatusCode::BAD_REQUEST, "invalid thumb size".into()));
+    }
+    let path = thumb_cache_path(&st.data_dir, &req.msg_id);
+    if let Some(parent) = path.parent() {
+        let _ = tokio::fs::create_dir_all(parent).await;
+    }
+    let _ = tokio::fs::write(&path, bytes).await;
+    Ok(StatusCode::OK)
+}
+
+async fn api_shared_media(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Vec<MsgDto>>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let jid = params
+        .get("jid")
+        .cloned()
+        .ok_or((StatusCode::BAD_REQUEST, "missing jid".into()))?;
+    let client = st.client.clone();
+    let msgs = tokio::task::spawn_blocking(move || client.list_whatsapp_messages(jid, 500, None))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_fp = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for m in msgs.into_iter().rev() {
+        if !seen_ids.insert(m.id.clone()) {
+            continue;
+        }
+        if let Some(ref kind) = m.media_kind {
+            if !kind.is_empty() && m.media_size > 0 {
+                let fp = format!(
+                    "{}|{}|{}|{}|{}",
+                    kind,
+                    m.media_size,
+                    m.media_file_name.as_deref().unwrap_or(""),
+                    m.is_from_me,
+                    m.timestamp / 3000
+                );
+                if !seen_fp.insert(fp) {
+                    continue;
+                }
+            }
+        }
+        out.push(MsgDto {
+            id: m.id,
+            sender_jid: m.sender_jid,
+            sender_name: m.sender_name,
+            is_from_me: m.is_from_me,
+            body_text: m.body_text,
+            deleted_original_body: m.deleted_original_body,
+            timestamp: m.timestamp,
+            status: m.status,
+            is_edited: m.is_edited,
+            quoted_sender: m.quoted_sender,
+            quoted_text: m.quoted_text,
+            reactions: m
+                .reactions
+                .into_iter()
+                .map(|r| ReactionDto {
+                    emoji: r.emoji,
+                    count: r.count,
+                    from_me: r.from_me,
+                })
+                .collect(),
+            media_kind: m.media_kind,
+            media_mime: m.media_mime,
+            media_file_name: m.media_file_name,
+            media_size: m.media_size,
+        });
+    }
+    Ok(Json(out))
+}
+
 async fn api_url_xray(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1141,14 +1287,20 @@ async fn main() {
     let state = Arc::new(AppState {
         client,
         session_token,
+        data_dir,
     });
 
     let app = Router::new()
         .route("/", get(index_handler))
+        .route("/favicon.ico", get(api_icon_ico))
+        .route("/api/icon.ico", get(api_icon_ico))
         .route("/api/status", get(api_status))
         .route("/api/wait", get(api_wait))
         .route("/api/qr.svg", get(api_qr_svg))
         .route("/api/media", get(api_media))
+        .route("/api/thumb", get(api_thumb))
+        .route("/api/thumb-put", post(api_thumb_put))
+        .route("/api/shared-media", get(api_shared_media))
         .route("/api/pair", post(api_pair))
         .route("/api/chats", get(api_chats))
         .route("/api/open-chat", post(api_open_chat))

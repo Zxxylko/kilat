@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="icon" href="/favicon.ico" />
 <title>Kilat</title>
 <style>
   :root {
@@ -408,7 +409,58 @@ let unlockedChats = new Set();
 let ghostModeActive = false;
 let contactTitles = JSON.parse(localStorage.getItem("kilat_titles") || "{}");
 let snippets = JSON.parse(localStorage.getItem("kilat_snippets") || "null") || DEFAULT_SNIPPETS;
-if (localStorage.getItem("kilat_theme") === "light") document.body.classList.add("light");
+let compressImages = localStorage.getItem("kilat_compress_img") === "1";
+let notifEnabled = localStorage.getItem("kilat_notif") !== "0";
+let lastNotifKeyByJid = {};
+let mediaRecorder = null;
+let recChunks = [];
+let recTimer = null;
+let recStart = 0;
+
+function applyThemePreference(pref) {
+  const mode = pref || localStorage.getItem("kilat_theme") || "system";
+  if (mode === "light") document.body.classList.add("light");
+  else if (mode === "dark") document.body.classList.remove("light");
+  else {
+    const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+    document.body.classList.toggle("light", !!prefersLight);
+  }
+}
+applyThemePreference();
+if (window.matchMedia) {
+  window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+    if ((localStorage.getItem("kilat_theme") || "system") === "system") applyThemePreference("system");
+  });
+}
+
+function updateUnreadTitle() {
+  const total = chats.filter(c => !c.archived && !c.muted).reduce((s, c) => s + (c.unread_count || 0), 0);
+  document.title = total > 0 ? `(${total}) Kilat` : "Kilat";
+}
+
+function maybeNotifyIncoming() {
+  if (!notifEnabled || !("Notification" in window) || Notification.permission !== "granted") return;
+  const shouldShow = document.hidden || !document.hasFocus();
+  for (const c of chats) {
+    if (c.archived || c.muted || c.last_from_me || !c.unread_count) continue;
+    const key = `${c.last_message_at}|${c.last_preview || ""}`;
+    if (lastNotifKeyByJid[c.jid] === key) continue;
+    const hadPrev = c.jid in lastNotifKeyByJid;
+    lastNotifKeyByJid[c.jid] = key;
+    if (!hadPrev) continue;
+    const isPing = String(c.last_preview || "").trim() === "[KILAT:PING]";
+    if (!shouldShow && !isPing) continue;
+    try {
+      const n = new Notification(isPing ? `Gentle Ping dari ${c.title}` : c.title, {
+        body: isPing ? "Thinking of you" : friendly(c.last_preview || "Pesan baru"),
+        icon: "/favicon.ico",
+        tag: c.jid
+      });
+      n.onclick = () => { window.focus(); selectChat(c.jid, c.title, c.is_group); n.close(); };
+    } catch (_) {}
+  }
+}
+
 const mediaCache = new Map();
 
 function toast(msg) {
@@ -506,8 +558,9 @@ function closeModal() { document.getElementById("modalBg").style.display = "none
 document.getElementById("modalBg").addEventListener("click", e => { if (e.target.id === "modalBg") closeModal(); });
 
 function toggleTheme() {
-  document.body.classList.toggle("light");
-  localStorage.setItem("kilat_theme", document.body.classList.contains("light") ? "light" : "dark");
+  const next = document.body.classList.contains("light") ? "dark" : "light";
+  localStorage.setItem("kilat_theme", next);
+  applyThemePreference(next);
 }
 
 function setInspectorVisible(show) {
@@ -544,6 +597,15 @@ document.addEventListener("keydown", e => {
   else if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); openNewChatModal(); }
   else if (mod && e.key.toLowerCase() === "i" && activeView === "chat") { e.preventDefault(); toggleInspector(); }
   else if (mod && e.key.toLowerCase() === "f" && activeView === "chat") { e.preventDefault(); toggleInChatSearch(true); }
+  else if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    const visible = chats.filter(c => !c.archived);
+    if (!visible.length) return;
+    const idx = visible.findIndex(c => c.jid === activeJid);
+    const nextIdx = e.key === "ArrowDown" ? (idx + 1) % visible.length : (idx <= 0 ? visible.length - 1 : idx - 1);
+    const target = visible[nextIdx];
+    selectChat(target.jid, target.title, target.is_group);
+  }
   else if (e.key === "Escape") {
     closeMenu(); closeModal();
     document.getElementById("lightbox").style.display = "none";
@@ -577,17 +639,27 @@ document.getElementById("unlockPin").addEventListener("keydown", e => { if (e.ke
 
 async function openSettingsModal() {
   const s = await api("/api/settings");
-  const isLight = document.body.classList.contains("light");
+  const curTheme = localStorage.getItem("kilat_theme") || "system";
+  const notifState = ("Notification" in window) ? Notification.permission : "unsupported";
   openModal(`<h3 style="margin:0 0 12px">Pengaturan Kilat</h3>
-    <div style="display:flex;flex-direction:column;gap:12px;font-size:12.5px">
+    <div style="display:flex;flex-direction:column;gap:11px;font-size:12.5px">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <span>Tema Tampilan</span>
-        <div style="display:flex;gap:6px">
-          <button class="pill-btn ${!isLight ? "active" : ""}" id="thDark">Gelap</button>
-          <button class="pill-btn ${isLight ? "active" : ""}" id="thLight">Terang</button>
+        <span>Tema Windows</span>
+        <div style="display:flex;gap:5px">
+          <button class="pill-btn ${curTheme === "system" ? "active" : ""}" id="thSys">Otomatis</button>
+          <button class="pill-btn ${curTheme === "dark" ? "active" : ""}" id="thDark">Gelap</button>
+          <button class="pill-btn ${curTheme === "light" ? "active" : ""}" id="thLight">Terang</button>
         </div>
       </div>
       <div class="ins-div"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span><strong>Notifikasi Windows</strong><br><span class="hint">Toast native untuk pesan baru &amp; Gentle Ping</span></span>
+        <button class="secondary" id="stNotifBtn">${notifState === "granted" ? "Aktif" : "Aktifkan"}</button>
+      </div>
+      <label style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
+        <span><strong>Kompres Foto Otomatis</strong><br><span class="hint">Perkecil foto (maks 1600px) sebelum dikirim E2EE</span></span>
+        <input type="checkbox" id="stCompress" ${compressImages ? "checked" : ""} />
+      </label>
       <label style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
         <span><strong>Ghost Mode</strong><br><span class="hint">Sembunyikan status online &amp; centang biru</span></span>
         <input type="checkbox" id="stGhost" ${s.ghost_mode ? "checked" : ""} />
@@ -601,16 +673,49 @@ async function openSettingsModal() {
         <input type="checkbox" id="stApi" ${s.api_enabled ? "checked" : ""} />
       </label>
       <input id="stWebhook" class="field-inp" value="${esc(s.webhook_url)}" placeholder="Webhook URL HTTPS (opsional)" />
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
-        <button class="secondary" id="stResetPin">Ubah PIN App Lock</button>
-        <div style="display:flex;gap:8px">
-          <button class="secondary" onclick="closeModal()">Batal</button>
-          <button class="primary" id="stSave">Simpan</button>
-        </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="secondary" id="stExportPrefs">Ekspor Title &amp; Snippet</button>
+        <button class="secondary" id="stImportPrefs">Impor Preferensi</button>
+        <button class="secondary" id="stResetPin">Ubah PIN</button>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button class="secondary" onclick="closeModal()">Batal</button>
+        <button class="primary" id="stSave">Simpan</button>
       </div>
     </div>`, card => {
-    card.querySelector("#thDark").onclick = () => { document.body.classList.remove("light"); localStorage.setItem("kilat_theme", "dark"); openSettingsModal(); };
-    card.querySelector("#thLight").onclick = () => { document.body.classList.add("light"); localStorage.setItem("kilat_theme", "light"); openSettingsModal(); };
+    card.querySelector("#thSys").onclick = () => { localStorage.setItem("kilat_theme", "system"); applyThemePreference("system"); openSettingsModal(); };
+    card.querySelector("#thDark").onclick = () => { localStorage.setItem("kilat_theme", "dark"); applyThemePreference("dark"); openSettingsModal(); };
+    card.querySelector("#thLight").onclick = () => { localStorage.setItem("kilat_theme", "light"); applyThemePreference("light"); openSettingsModal(); };
+    card.querySelector("#stNotifBtn").onclick = async () => {
+      if (!("Notification" in window)) { toast("Browser tidak mendukung notifikasi"); return; }
+      const perm = await Notification.requestPermission();
+      notifEnabled = perm === "granted";
+      localStorage.setItem("kilat_notif", notifEnabled ? "1" : "0");
+      toast(notifEnabled ? "Notifikasi Windows aktif!" : "Izin notifikasi ditolak");
+      openSettingsModal();
+    };
+    card.querySelector("#stExportPrefs").onclick = () => {
+      const payload = JSON.stringify({ contactTitles, snippets, version: 1 }, null, 2);
+      const blob = new Blob([payload], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "kilat-prefs.json"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      toast("Preferensi diekspor ke kilat-prefs.json");
+    };
+    card.querySelector("#stImportPrefs").onclick = () => {
+      const f = document.createElement("input");
+      f.type = "file"; f.accept = "application/json";
+      f.onchange = async () => {
+        const file = f.files[0]; if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (data.contactTitles) { contactTitles = Object.assign({}, contactTitles, data.contactTitles); localStorage.setItem("kilat_titles", JSON.stringify(contactTitles)); }
+          if (Array.isArray(data.snippets)) { snippets = data.snippets; localStorage.setItem("kilat_snippets", JSON.stringify(snippets)); }
+          renderChats(); toast("Preferensi berhasil diimpor!");
+        } catch (_) { toast("File preferensi tidak valid"); }
+      };
+      f.click();
+    };
     card.querySelector("#stResetPin").onclick = () => {
       const p = prompt("PIN baru (kosongkan untuk menonaktifkan):");
       if (p === null) return;
@@ -618,6 +723,8 @@ async function openSettingsModal() {
       else { localStorage.removeItem("kilat_app_pin"); toast("PIN dinonaktifkan"); }
     };
     card.querySelector("#stSave").onclick = async () => {
+      compressImages = card.querySelector("#stCompress").checked;
+      localStorage.setItem("kilat_compress_img", compressImages ? "1" : "0");
       try {
         await api("/api/settings", { method: "POST", body: JSON.stringify({
           ghost_mode: card.querySelector("#stGhost").checked,
@@ -995,6 +1102,9 @@ async function selectChat(jid, title, isGroup) {
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="m21 15-5-5L5 19"/></svg>
       </button>
       <textarea id="msgInput" rows="1" placeholder="Tulis pesan... (Shift+Enter baris baru)"></textarea>
+      <button class="ghost-icon" id="micBtn" title="Rekam pesan suara" style="margin-bottom:2px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      </button>
       <button class="ghost-icon" id="scheduleBtn" title="Jadwalkan pesan" style="margin-bottom:2px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>
@@ -1011,6 +1121,7 @@ async function selectChat(jid, title, isGroup) {
     showMenu(r.right - 215, r.bottom + 6, [
       { label: "Cari di Chat (Ctrl+F)", onClick: () => toggleInChatSearch(true) },
       { label: "Rangkum Hari Ini (Offline)", onClick: openOfflineDigest },
+      { label: "Media, File & Tautan", onClick: () => openSharedMediaGallery(jid, title) },
       "---",
       { label: "Kilat Together (Mood / Ping / Bucket)", onClick: openTogetherModal },
       { label: "Simpan Kontak & Memori", onClick: () => openSaveContactModal(jid, title, "") },
@@ -1026,6 +1137,7 @@ async function selectChat(jid, title, isGroup) {
 
   document.getElementById("attachBtn").onclick = () => { const f = document.getElementById("hiddenFileInput"); f.accept = "*/*"; f.click(); };
   document.getElementById("photoBtn").onclick = () => { const f = document.getElementById("hiddenFileInput"); f.accept = "image/*"; f.click(); };
+  document.getElementById("micBtn").onclick = toggleVoiceRecorder;
   document.getElementById("snipBtn").onclick = () => { const mi = document.getElementById("msgInput"); mi.value = "/"; mi.focus(); updateSnippetPopup("/"); };
   document.getElementById("scheduleBtn").onclick = e => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -1079,8 +1191,76 @@ async function selectChat(jid, title, isGroup) {
   await loadInspector(jid, title);
 }
 
+async function maybeCompressImage(file) {
+  if (!compressImages || !file.type.startsWith("image/") || file.type === "image/gif" || file.type === "image/webp" || file.size < 180 * 1024) return file;
+  return new Promise(resolve => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const maxDim = 1600;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width; canvas.height = height;
+      canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(blob => {
+        if (!blob || blob.size >= file.size) resolve(file);
+        else resolve(new File([blob], (file.name || "foto").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }));
+      }, "image/jpeg", 0.80);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+
+async function toggleVoiceRecorder() {
+  const btn = document.getElementById("micBtn");
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    mediaRecorder.stop();
+    if (btn) btn.classList.remove("active");
+    clearInterval(recTimer);
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast("Mikrofon tidak didukung di browser/perangkat ini"); return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recChunks = [];
+    const mime = MediaRecorder.isTypeSupported("audio/ogg;codecs=opus") ? "audio/ogg;codecs=opus" : "audio/webm;codecs=opus";
+    mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
+    mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      clearInterval(recTimer);
+      if (btn) btn.classList.remove("active");
+      const blob = new Blob(recChunks, { type: mime });
+      if (blob.size < 200) return;
+      const ext = mime.includes("ogg") ? "ogg" : "webm";
+      const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
+      await uploadFile(file);
+    };
+    mediaRecorder.start();
+    recStart = Date.now();
+    if (btn) btn.classList.add("active");
+    toast("Merekam suara... klik ikon mic lagi untuk mengirim");
+    recTimer = setInterval(() => {
+      const sec = Math.floor((Date.now() - recStart) / 1000);
+      if (sec >= 120) toggleVoiceRecorder();
+    }, 1000);
+  } catch (e) {
+    toast("Izin mikrofon ditolak: " + e.message);
+  }
+}
+
 async function uploadFile(file) {
   if (!file || !activeJid) return;
+  file = await maybeCompressImage(file);
   if (file.size > 25 * 1024 * 1024) { toast("Ukuran file maksimal 25 MB"); return; }
   toast("Mengirim " + file.name + "...");
   const buf = await file.arrayBuffer();
@@ -1192,8 +1372,13 @@ async function loadInspector(jid, title) {
         </div>
         <button class="secondary" onclick="openVault()">Buka Dossier &amp; Brankas</button>
       </div>
-      ${sharedImgs.length ? `<div class="ins-div"></div><div style="display:flex;flex-direction:column;gap:6px"><div class="ins-title"><span>Shared Media</span></div><div class="media-grid">${sharedImgs.map(m => `<img src="${mediaCache.get(jid + "|" + m.id)}" onclick="openLightbox(this.src)" />`).join("")}</div></div>` : ""}
+      <div class="ins-div"></div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div class="ins-title"><span>Media &amp; File</span><button class="link-btn" id="openGalleryBtn">Lihat Semua</button></div>
+        ${sharedImgs.length ? `<div class="media-grid">${sharedImgs.map(m => `<img src="${mediaCache.get(jid + "|" + m.id)}" onclick="openLightbox(this.src)" />`).join("")}</div>` : `<div class="hint">Buka galeri untuk melihat seluruh foto, video, file &amp; tautan.</div>`}
+      </div>
     </div>`;
+    ins.querySelector("#openGalleryBtn").onclick = () => openSharedMediaGallery(jid, title);
     ins.querySelector("#insTagBtn").onclick = () => editContactTitle(jid, title);
     ins.querySelector("#editMemBtn").onclick = () => openSaveContactModal(jid, d.full_name || title, d.private_note || "");
     ins.querySelector("#vipBtn").onclick = async () => {
@@ -1225,23 +1410,246 @@ function openSaveContactModal(jid, curName, curNote) {
   });
 }
 
+function parseTogetherState(msgs) {
+  let mood = null;
+  const events = [];
+  const buckets = new Map();
+  for (const m of msgs) {
+    const raw = (m.body_text || "").trim();
+    if (!raw.startsWith("[KILAT:") || !raw.endsWith("]")) continue;
+    const p = raw.slice(7, -1).split("|");
+    if (p[0] === "MOOD" && p[2]) {
+      const exp = Number(p[3] || 0);
+      if (!exp || exp > Date.now()) mood = { text: p[2], exp };
+    } else if (p[0] === "EVENT" && p[1]) {
+      if (!events.some(e => e.title === p[1] && e.date === (p[2] || ""))) events.push({ title: p[1], date: p[2] || "" });
+    } else if (p[0] === "BUCKET") {
+      if (p[1] === "ADD" && p[2]) buckets.set(p[2], { id: p[2], text: p[3] || "Item", done: false });
+      else if (p[1] === "DONE" && p[2] && buckets.has(p[2])) buckets.get(p[2]).done = p[3] === "1";
+    }
+  }
+  return { mood, events: events.slice(-4), buckets: Array.from(buckets.values()) };
+}
+
+function openLiveSnapWebcam() {
+  if (!activeJid) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const f = document.getElementById("hiddenFileInput"); f.accept = "image/*"; f.click(); return;
+  }
+  let stream = null;
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0;font-size:15px">Live Snap Webcam</h3>
+      <button class="link-btn" id="snapCancel">Tutup</button>
+    </div>
+    <div style="background:#000;border-radius:12px;overflow:hidden;position:relative;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center">
+      <video id="snapVid" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;transform:scaleX(-1)"></video>
+    </div>
+    <div class="hint" style="margin:8px 0">Kamera hanya menyala saat Anda menyetujui &amp; menekan jepret. Terkirim E2EE langsung ke Kilat MacBook/HP.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="secondary" id="snapFile">Pilih Foto</button>
+      <button class="primary" style="background:#ec4899" id="snapShoot">Jepret &amp; Kirim</button>
+    </div>`, card => {
+    const stopCam = () => { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
+    card.querySelector("#snapCancel").onclick = () => { stopCam(); closeModal(); };
+    card.querySelector("#snapFile").onclick = () => { stopCam(); closeModal(); const f = document.getElementById("hiddenFileInput"); f.accept = "image/*"; f.click(); };
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } }).then(s => {
+      stream = s;
+      const vid = card.querySelector("#snapVid");
+      if (vid) vid.srcObject = s;
+    }).catch(err => {
+      toast("Kamera tidak dapat dibuka: " + err.message);
+    });
+    card.querySelector("#snapShoot").onclick = async () => {
+      const vid = card.querySelector("#snapVid");
+      if (!vid || !vid.videoWidth) { toast("Kamera belum siap"); return; }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.min(1280, vid.videoWidth);
+      canvas.height = Math.round(vid.videoHeight * (canvas.width / vid.videoWidth));
+      canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
+      stopCam(); closeModal();
+      canvas.toBlob(async blob => {
+        if (!blob) return;
+        const file = new File([blob], `live-snap-${Date.now()}.jpg`, { type: "image/jpeg" });
+        await uploadFile(file);
+      }, "image/jpeg", 0.85);
+    };
+  });
+}
+
 function openTogetherModal() {
   if (!activeJid) return;
-  openModal(`<h3 style="margin:0 0 10px">Kilat Together</h3>
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <button class="primary" id="tgPing">Kirim Gentle Ping (Thinking of you)</button>
-      <button class="secondary" id="tgSnap">Minta Live Snap</button>
+  const tg = parseTogetherState(currentMessages);
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0;font-size:15px">Kilat Together · 2 Arah</h3>
+      <button class="link-btn" onclick="closeModal()">Tutup</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      ${tg.mood ? `<div style="padding:7px 10px;border-radius:9px;background:rgba(168,85,247,.14);font-size:12px">Mood aktif: <strong>${esc(tg.mood.text)}</strong></div>` : ""}
+      <div style="display:flex;gap:8px">
+        <button class="primary" style="flex:1" id="tgPing">Gentle Ping</button>
+        <button class="secondary" style="flex:1" id="tgSnap">Minta Live Snap</button>
+        <button class="secondary" id="tgCam">Jepret</button>
+      </div>
       <div class="ins-div"></div>
       <div style="display:flex;gap:6px"><input id="tgMood" class="field-inp" value="Kangen" placeholder="Status mood..." /><button class="secondary" id="tgMoodGo">Kirim Mood</button></div>
-      <div style="display:flex;gap:6px"><input id="tgEvT" class="field-inp" placeholder="Judul Countdown" /><input id="tgEvD" class="field-inp" value="2027-06-20" style="width:130px" /><button class="secondary" id="tgEvGo">Kirim</button></div>
+      <div style="display:flex;gap:6px"><input id="tgEvT" class="field-inp" placeholder="Judul Countdown" /><input id="tgEvD" class="field-inp" value="2027-06-20" style="width:130px" /><button class="secondary" id="tgEvGo">Tambah</button></div>
+      ${tg.events.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${tg.events.map(ev => {
+        const diff = /^\d{4}-\d{2}-\d{2}$/.test(ev.date) ? Math.ceil((new Date(ev.date + "T00:00:00") - new Date().setHours(0,0,0,0)) / 86400000) : null;
+        const lbl = diff === null ? ev.date : (diff === 0 ? "Hari ini" : (diff > 0 ? "H-" + diff : Math.abs(diff) + " hr lalu"));
+        return `<span class="streak-tag" style="background:rgba(255,159,10,.15)">${esc(ev.title)} · ${esc(lbl)}</span>`;
+      }).join("")}</div>` : ""}
+      <div class="ins-div"></div>
       <div style="display:flex;gap:6px"><input id="tgBkt" class="field-inp" placeholder="Tambah Bucket List..." /><button class="secondary" id="tgBktGo">Tambah</button></div>
+      ${tg.buckets.length ? `<div style="display:flex;flex-direction:column;gap:4px">${tg.buckets.map(b => `<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer"><input type="checkbox" data-bkt="${esc(b.id)}" ${b.done ? "checked" : ""} /><span style="${b.done ? "text-decoration:line-through;opacity:.6" : ""}">${esc(b.text)}</span></label>`).join("")}</div>` : ""}
     </div>`, card => {
-    const send = async tok => { closeModal(); await api("/api/send", { method: "POST", body: JSON.stringify({ jid: activeJid, body: tok }) }); await loadMessages(); };
-    card.querySelector("#tgPing").onclick = () => send("[KILAT:PING]");
-    card.querySelector("#tgSnap").onclick = () => send("[KILAT:SNAP_REQ]");
-    card.querySelector("#tgMoodGo").onclick = () => send("[KILAT:MOOD|heart.fill|" + (card.querySelector("#tgMood").value.trim().replace(/\|/g," ") || "Aktif") + "|" + (Date.now() + 6*3600*1000) + "]");
-    card.querySelector("#tgEvGo").onclick = () => { const t = card.querySelector("#tgEvT").value.trim().replace(/\|/g," "); if (t) send("[KILAT:EVENT|" + t + "|" + card.querySelector("#tgEvD").value.trim() + "]"); };
-    card.querySelector("#tgBktGo").onclick = () => { const b = card.querySelector("#tgBkt").value.trim().replace(/\|/g," "); if (b) send("[KILAT:BUCKET|ADD|" + Math.random().toString(36).slice(2,10) + "|" + b + "]"); };
+    const send = async tok => { await api("/api/send", { method: "POST", body: JSON.stringify({ jid: activeJid, body: tok }) }); await loadMessages(true); };
+    card.querySelector("#tgPing").onclick = async () => { closeModal(); await send("[KILAT:PING]"); toast("Gentle Ping terkirim!"); };
+    card.querySelector("#tgSnap").onclick = async () => { closeModal(); await send("[KILAT:SNAP_REQ]"); toast("Permintaan Live Snap terkirim"); };
+    card.querySelector("#tgCam").onclick = () => { closeModal(); openLiveSnapWebcam(); };
+    card.querySelector("#tgMoodGo").onclick = async () => { closeModal(); await send("[KILAT:MOOD|heart.fill|" + (card.querySelector("#tgMood").value.trim().replace(/\|/g," ") || "Aktif") + "|" + (Date.now() + 6*3600*1000) + "]"); };
+    card.querySelector("#tgEvGo").onclick = async () => { const t = card.querySelector("#tgEvT").value.trim().replace(/\|/g," "); if (t) { await send("[KILAT:EVENT|" + t + "|" + card.querySelector("#tgEvD").value.trim() + "]"); openTogetherModal(); } };
+    card.querySelector("#tgBktGo").onclick = async () => { const b = card.querySelector("#tgBkt").value.trim().replace(/\|/g," "); if (b) { await send("[KILAT:BUCKET|ADD|" + Math.random().toString(36).slice(2,10) + "|" + b + "]"); openTogetherModal(); } };
+    card.querySelectorAll("[data-bkt]").forEach(chk => chk.onchange = async () => {
+      await send("[KILAT:BUCKET|DONE|" + chk.getAttribute("data-bkt") + "|" + (chk.checked ? "1" : "0") + "]");
+      openTogetherModal();
+    });
+  });
+}
+
+async function openSharedMediaGallery(jid, title) {
+  let tab = "media";
+  let q = "";
+  let allMsgs = [];
+  let observer = null;
+  const gCache = new Map();
+
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0;font-size:15px">Media, File &amp; Tautan · ${esc(title)}</h3>
+      <button class="link-btn" id="smClose">Tutup</button>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div style="display:flex;gap:5px">
+        <button class="pill-btn active" data-smt="media">Media</button>
+        <button class="pill-btn" data-smt="files">File</button>
+        <button class="pill-btn" data-smt="links">Tautan</button>
+      </div>
+      <input id="smFilter" class="field-inp" placeholder="Filter..." style="width:160px;padding:5px 9px;font-size:12px" />
+    </div>
+    <div id="smBody" style="min-height:240px;max-height:56vh;overflow-y:auto"><div class="empty">Memuat riwayat media...</div></div>`, async card => {
+    const body = card.querySelector("#smBody");
+    const closeAndClean = () => {
+      if (observer) observer.disconnect();
+      gCache.forEach(u => { if (typeof u === "string" && u.startsWith("blob:")) URL.revokeObjectURL(u); });
+      gCache.clear();
+      closeModal();
+    };
+    card.querySelector("#smClose").onclick = closeAndClean;
+
+    async function loadGalleryThumb(tile) {
+      const msgId = tile.getAttribute("data-mid");
+      const kind = tile.getAttribute("data-kind");
+      if (gCache.has(msgId)) {
+        const u = gCache.get(msgId);
+        if (u && u.startsWith("blob:")) tile.innerHTML = `<img src="${u}" style="width:100%;height:100%;object-fit:cover" />` + (kind === "video" || kind === "video_note" ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);color:#fff;font-size:18px">▶</span>` : "");
+        return;
+      }
+      gCache.set(msgId, "loading");
+      // 1. Instant SSD thumb cache hit (< 2 ms)
+      try {
+        const tr = await fetch("/api/thumb?msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN } });
+        if (tr.ok) {
+          const url = URL.createObjectURL(await tr.blob());
+          gCache.set(msgId, url);
+          tile.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover" />` + (kind === "video" || kind === "video_note" ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);color:#fff;font-size:18px">▶</span>` : "");
+          return;
+        }
+      } catch (_) {}
+      // 2. Fetch full media once, downscale to tiny JPEG, store in SSD cache
+      if (kind === "video" || kind === "video_note") {
+        tile.innerHTML = `<span style="font-size:18px;opacity:.75">▶</span>`;
+        return;
+      }
+      try {
+        const r = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN } });
+        if (!r.ok) return;
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        gCache.set(msgId, url);
+        tile.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover" />`;
+        // Save lightweight SSD thumbnail asynchronously
+        const im = new Image();
+        im.onload = () => {
+          const c = document.createElement("canvas");
+          const s = Math.min(1, 200 / Math.max(im.width, im.height));
+          c.width = Math.max(1, Math.round(im.width * s));
+          c.height = Math.max(1, Math.round(im.height * s));
+          c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+          const durl = c.toDataURL("image/jpeg", 0.72);
+          const b64 = durl.split(",")[1];
+          if (b64) api("/api/thumb-put", { method: "POST", body: JSON.stringify({ msg_id: msgId, data_b64: b64 }) }).catch(() => {});
+        };
+        im.src = url;
+      } catch (_) {}
+    }
+
+    function draw() {
+      if (observer) observer.disconnect();
+      const ql = q.toLowerCase();
+      if (tab === "media") {
+        const list = allMsgs.filter(m => ["image","sticker","video","video_note","ptv"].includes(m.media_kind || "") && (!ql || (m.media_file_name || "").toLowerCase().includes(ql) || (m.body_text || "").toLowerCase().includes(ql)));
+        if (!list.length) { body.innerHTML = `<div class="empty">Belum ada foto atau video.</div>`; return; }
+        body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${list.map((m, i) => `<div class="sm-tile" data-mid="${esc(m.id)}" data-kind="${esc(m.media_kind)}" data-idx="${i}" style="position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--surface);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted)">${m.media_kind === "video" || m.media_kind === "ptv" ? "▶" : "…"}</div>`).join("")}</div>`;
+        observer = new IntersectionObserver(entries => {
+          for (const ent of entries) {
+            if (ent.isIntersecting) loadGalleryThumb(ent.target);
+            else {
+              const id = ent.target.getAttribute("data-mid");
+              const u = gCache.get(id);
+              if (u && typeof u === "string" && u.startsWith("blob:")) { URL.revokeObjectURL(u); gCache.delete(id); ent.target.innerHTML = ""; }
+            }
+          }
+        }, { root: body, rootMargin: "80px" });
+        body.querySelectorAll(".sm-tile").forEach(tile => {
+          observer.observe(tile);
+          tile.onclick = async () => {
+            const m = list[Number(tile.getAttribute("data-idx"))];
+            const r = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(m.id), { headers: { "X-Kilat-Token": TOKEN } });
+            if (!r.ok) { toast("Media tidak tersedia"); return; }
+            const ct = r.headers.get("content-type") || "";
+            const url = URL.createObjectURL(await r.blob());
+            if (ct.startsWith("image/")) openLightbox(url);
+            else { const a = document.createElement("a"); a.href = url; a.download = m.media_file_name || "kilat-media"; a.click(); }
+          };
+        });
+      } else if (tab === "files") {
+        const list = allMsgs.filter(m => m.media_kind && !["image","sticker","video","video_note","ptv"].includes(m.media_kind) && (!ql || (m.media_file_name || "").toLowerCase().includes(ql)));
+        if (!list.length) { body.innerHTML = `<div class="empty">Belum ada dokumen atau audio.</div>`; return; }
+        body.innerHTML = list.map((m, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;background:var(--surface);margin-bottom:5px;font-size:12px"><span><strong>${esc(m.media_file_name || m.media_kind)}</strong> <span class="hint">${fmtBytes(m.media_size)}</span></span><button class="link-btn" data-fd="${i}">Unduh</button></div>`).join("");
+        body.querySelectorAll("[data-fd]").forEach(b => b.onclick = () => {
+          const m = list[Number(b.getAttribute("data-fd"))];
+          openAttachment(jid, m.id, m.media_kind, m.media_file_name);
+        });
+      } else {
+        const links = [];
+        for (const m of allMsgs) {
+          const ms = (m.body_text || "").match(/https?:\/\/\S+/g) || [];
+          for (const u of ms) { if (!ql || u.toLowerCase().includes(ql)) links.push({ u, t: m.timestamp }); }
+        }
+        if (!links.length) { body.innerHTML = `<div class="empty">Belum ada tautan yang dibagikan.</div>`; return; }
+        body.innerHTML = links.map(l => `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:8px;background:var(--surface);margin-bottom:5px;font-size:12px;gap:8px"><a class="msg-link" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.u)}</a><span class="hint" style="flex-shrink:0">${fmtTime(l.t)}</span></div>`).join("");
+      }
+    }
+
+    card.querySelectorAll("[data-smt]").forEach(b => b.onclick = () => {
+      tab = b.getAttribute("data-smt");
+      card.querySelectorAll("[data-smt]").forEach(x => x.classList.toggle("active", x === b));
+      draw();
+    });
+    card.querySelector("#smFilter").oninput = e => { q = e.target.value.trim(); draw(); };
+
+    try { allMsgs = await api("/api/shared-media?jid=" + encodeURIComponent(jid)); }
+    catch (e) { body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    draw();
   });
 }
 
@@ -1540,9 +1948,7 @@ function renderTimeline(forceScroll = false) {
     const m = list[Number(el.getAttribute("data-open-media"))];
     openAttachment(activeJid, m.id, m.media_kind, m.media_file_name);
   });
-  tl.querySelectorAll("[data-snap-reply]").forEach(btn => btn.onclick = () => {
-    const f = document.getElementById("hiddenFileInput"); f.accept = "image/*"; f.click();
-  });
+  tl.querySelectorAll("[data-snap-reply]").forEach(btn => btn.onclick = () => openLiveSnapWebcam());
   tl.querySelectorAll(".row").forEach(row => {
     const m = list[Number(row.getAttribute("data-mi"))];
     row.querySelectorAll("[data-ma]").forEach(btn => btn.onclick = async () => {
@@ -1659,6 +2065,8 @@ async function refreshAll() {
       ghostModeActive = !!st.ghost_mode;
     } catch (_) {}
     renderChats();
+    updateUnreadTitle();
+    maybeNotifyIncoming();
     if (activeView === "home") {
       if (pairTab === "qr" && s.qr_code) ensureQrBlob(s);
       const focused = document.activeElement && document.activeElement.id === "phoneInput";
