@@ -21,7 +21,7 @@
     --in-bubble: #eceef2; --green: #127333; --amber: #b06100; --orange: #d94e0a;
     --shadow: rgba(0,0,0,.16);
   }
-  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 999px; }
@@ -31,52 +31,56 @@
   svg { display: block; flex-shrink: 0; }
 
   /* Left Sidebar (exact macOS #2A2C30 vibrancy look) */
-  aside#sidebar { width: 296px; background: var(--sidebar); border-right: 1px solid var(--divider); display: flex; flex-direction: column; flex-shrink: 0; }
-  aside#inspector { width: 290px; background: var(--inspector); border-left: 1px solid var(--divider); display: flex; flex-direction: column; overflow-y: auto; flex-shrink: 0; }
+  aside#sidebar { width: 296px; background: var(--sidebar); border-right: 1px solid var(--divider); display: flex; flex-direction: column; flex-shrink: 0; transition: width .16s ease, opacity .14s ease; }
+  aside#sidebar.collapsed { width: 0; border-right: none; overflow: hidden; opacity: 0; pointer-events: none; }
+  aside#inspector { width: 292px; background: var(--inspector); border-left: 1px solid var(--divider); display: flex; flex-direction: column; overflow-y: auto; flex-shrink: 0; }
   aside#inspector.hidden { display: none; }
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--bg); position: relative; }
 
-  .side-top { padding: 12px 12px 10px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 10px; }
-  .search-row { display: flex; align-items: center; gap: 8px; }
-  .search-box { flex: 1; display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.04); }
+  .side-top { padding: 12px 12px 10px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 9px; }
+  .search-row { display: flex; align-items: center; gap: 6px; }
+  .search-box { flex: 1; display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.05); transition: border-color .14s; }
+  .search-box:focus-within { border-color: rgba(10,132,255,.55); }
   body.light .search-box { background: rgba(0,0,0,.06); border-color: transparent; }
   .search-box input { flex: 1; background: transparent; border: none; color: var(--text); font-size: 12.5px; padding: 0; }
   .search-box input::placeholder { color: var(--muted); }
   .search-box input:focus { outline: none; }
-  .ghost-icon { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 5px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; }
+  .ghost-icon { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 5px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; transition: background .12s, color .12s; }
   .ghost-icon:hover { background: var(--surface); color: var(--text); }
   .ghost-icon.active { color: var(--accent); background: var(--accent-soft); }
 
-  .pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .pills { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
   .pills::-webkit-scrollbar { display: none; }
-  .pill-btn { padding: 4px 10px; border-radius: 999px; border: none; font-size: 11.5px; background: var(--surface); color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .pill-btn { padding: 4px 10px; border-radius: 999px; border: none; font-size: 11.5px; background: var(--surface); color: var(--muted); cursor: pointer; white-space: nowrap; transition: background .12s, color .12s; }
+  .pill-btn:hover { background: var(--surface-hover); color: var(--text); }
   .pill-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
   #chatList { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
-  .chat-item { padding: 8px 10px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 10px; }
-  .chat-item:hover { background: rgba(255,255,255,.05); }
+  .chat-item { padding: 8px 10px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: background .12s; }
+  .chat-item:hover { background: rgba(255,255,255,.055); }
   body.light .chat-item:hover { background: rgba(0,0,0,.05); }
   .chat-item.active { background: var(--accent); color: #fff; }
   .chat-item.active .chat-sub,
   .chat-item.active .chat-time,
-  .chat-item.active .pin-ico { color: rgba(255,255,255,.88) !important; }
+  .chat-item.active .pin-ico,
+  .chat-item.active .mute-ico { color: rgba(255,255,255,.88) !important; }
   .chat-item.active .badge { background: #fff; color: var(--accent); }
+  .chat-item.active .title-tag { background: rgba(255,255,255,.22) !important; color: #fff !important; border-color: rgba(255,255,255,.35) !important; }
 
-  .avatar { width: 38px; height: 38px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12.5px; flex-shrink: 0; }
+  .avatar { width: 38px; height: 38px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12.5px; flex-shrink: 0; letter-spacing: -.01em; }
   .avatar.sm { width: 34px; height: 34px; font-size: 12px; }
-  .avatar.lg { width: 60px; height: 60px; font-size: 20px; margin: 0 auto; }
+  .avatar.lg { width: 62px; height: 62px; font-size: 21px; margin: 0 auto; }
 
-  .chat-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
   .chat-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chat-time { font-size: 11px; color: var(--dim); flex-shrink: 0; }
-  .chat-time.unread { color: var(--accent); font-weight: 500; }
-  .title-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(236,72,153,.20); color: #f9a8d4; font-weight: 600; white-space: nowrap; }
-  body.light .title-tag { background: rgba(236,72,153,.14); color: #9d174d; }
-  .streak-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(255,159,10,.16); color: #ff9f0a; font-weight: 700; white-space: nowrap; }
-  .badge { background: var(--accent); color: #fff; font-weight: 700; font-size: 10.5px; min-width: 19px; height: 18px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .chat-time { font-size: 11px; color: var(--dim); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .chat-time.unread { color: var(--accent); font-weight: 600; }
+  .title-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; padding: 1.5px 6px; border-radius: 999px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; flex-shrink: 0; }
+  .streak-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(255,159,10,.16); color: #ff9f0a; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .badge { background: var(--accent); color: #fff; font-weight: 700; font-size: 10.5px; min-width: 19px; height: 18px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .badge.muted { background: #6b7280; }
   .mem-banner { display: none; padding: 6px 16px; background: rgba(168,85,247,.12); border-bottom: 1px solid var(--divider); align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; }
-  .pin-ico { color: var(--dim); flex-shrink: 0; }
+  .pin-ico, .mute-ico { color: var(--dim); flex-shrink: 0; }
 
   /* Bottom Sidebar Footer Bar (exact macOS status + 5 icons) */
   .side-footer { padding: 8px 12px; border-top: 1px solid var(--divider); background: rgba(0,0,0,.12); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -86,46 +90,81 @@
   .footer-icons { display: flex; align-items: center; gap: 2px; }
 
   /* Top Header & Chat Area */
-  header.chat-head { height: 54px; padding: 0 16px; background: var(--header); border-bottom: 1px solid var(--divider); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
-  .head-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header.chat-head { height: 54px; padding: 0 14px; background: var(--header); border-bottom: 1px solid var(--divider); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+  .head-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
   .head-sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-  .head-actions { display: flex; align-items: center; gap: 4px; }
+  .head-actions { display: flex; align-items: center; gap: 3px; }
+  .ghost-pill { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: rgba(168,85,247,.18); color: #c084fc; border: 1px solid rgba(168,85,247,.32); }
 
   #inChatSearch { display: none; padding: 7px 16px; background: var(--header); border-bottom: 1px solid var(--divider); gap: 8px; align-items: center; }
-  #timeline { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+  #timeline { flex: 1; overflow-y: auto; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 8px; user-select: text; position: relative; }
   .row { display: flex; position: relative; }
   .row.me { justify-content: flex-end; }
-  .msg-wrap { display: flex; flex-direction: column; max-width: 520px; }
+  .row.grouped { margin-top: -5px; }
+  .msg-wrap { display: flex; flex-direction: column; max-width: 540px; position: relative; }
   .row.me .msg-wrap { align-items: flex-end; }
-  .bubble { padding: 9px 14px; border-radius: 16px; font-size: 13.5px; line-height: 1.42; background: var(--in-bubble); word-break: break-word; position: relative; }
+  .bubble { padding: 8px 13px; border-radius: 17px; font-size: 13.5px; line-height: 1.44; background: var(--in-bubble); word-break: break-word; position: relative; white-space: pre-wrap; }
   .row.me .bubble { background: var(--accent-bubble); color: #fff; }
-  .kilat-card { background: rgba(163,71,133,.16) !important; border: 1px solid rgba(244,114,182,.32); color: var(--text) !important; }
+  .row.grouped .bubble { border-top-left-radius: 7px; }
+  .row.me.grouped .bubble { border-top-left-radius: 17px; border-top-right-radius: 7px; }
   .bubble.borderless { background: transparent !important; padding: 0 !important; }
-  .quote-box { background: rgba(0,0,0,.20); border-left: 3px solid var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11.5px; margin-bottom: 5px; max-width: 320px; }
+  .bubble a.msg-link { color: #93c5fd; text-decoration: underline; text-underline-offset: 2px; }
+  .row.me .bubble a.msg-link { color: #e0f2fe; }
+  body.light .bubble a.msg-link { color: #0058cc; }
+  body.light .row.me .bubble a.msg-link { color: #ffffff; }
+  mark.hl { background: rgba(255,159,10,.38); color: inherit; border-radius: 3px; padding: 0 2px; }
+
+  /* Kilat Together Special Cards (1:1 KilatTogetherCardView) */
+  .kt-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px; font-size: 12.5px; border: 1px solid transparent; }
+  .kt-card { display: inline-flex; align-items: center; gap: 10px; padding: 9px 13px; border-radius: 14px; font-size: 12.5px; border: 1px solid transparent; max-width: 340px; }
+  .kt-ico { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .kt-rose { background: rgba(244,114,182,.13); border-color: rgba(244,114,182,.30); color: var(--text); }
+  .kt-rose .kt-ico { background: rgba(244,114,182,.20); color: #f472b6; }
+  .kt-purple { background: rgba(168,85,247,.13); border-color: rgba(168,85,247,.30); color: var(--text); }
+  .kt-purple .kt-ico { background: rgba(168,85,247,.20); color: #c084fc; }
+  .kt-orange { background: rgba(255,159,10,.13); border-color: rgba(255,159,10,.30); color: var(--text); }
+  .kt-orange .kt-ico { background: rgba(255,159,10,.20); color: #ff9f0a; }
+  .kt-teal { background: rgba(20,184,166,.13); border-color: rgba(20,184,166,.30); color: var(--text); }
+  .kt-teal .kt-ico { background: rgba(20,184,166,.20); color: #2dd4bf; }
+
+  .quote-box { background: rgba(0,0,0,.20); border-left: 3px solid var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11.5px; margin-bottom: 5px; max-width: 340px; }
   .row.me .quote-box { border-left-color: rgba(255,255,255,.78); }
-  .media-img { max-width: 260px; max-height: 320px; border-radius: 14px; display: block; cursor: zoom-in; object-fit: cover; }
-  .media-sticker { max-width: 150px; max-height: 150px; display: block; cursor: zoom-in; object-fit: contain; }
-  .media-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.08); font-size: 12px; margin-bottom: 4px; }
-  .ts { font-size: 10.5px; opacity: .72; margin-top: 4px; display: flex; align-items: center; gap: 4px; }
+  .media-img { max-width: 268px; max-height: 330px; border-radius: 14px; display: block; cursor: zoom-in; object-fit: cover; }
+  .media-sticker { max-width: 152px; max-height: 152px; display: block; cursor: zoom-in; object-fit: contain; }
+  .media-video { max-width: 290px; max-height: 320px; border-radius: 14px; display: block; background: #000; }
+  .media-audio { width: 240px; height: 34px; display: block; }
+  .doc-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.18); min-width: 210px; max-width: 300px; margin-bottom: 4px; cursor: pointer; transition: background .12s; }
+  .doc-card:hover { background: rgba(0,0,0,.28); }
+  body.light .doc-card { background: rgba(0,0,0,.06); }
+  .doc-ico { width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .media-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 10px; background: rgba(255,255,255,.08); font-size: 12px; margin-bottom: 4px; }
+  .ts { font-size: 10.5px; opacity: .72; margin-top: 3px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-variant-numeric: tabular-nums; }
   .bubble.borderless .ts { opacity: .65; padding: 4px 2px 0; color: var(--muted); }
   .rx-row { display: flex; gap: 4px; margin-top: 3px; }
   .rx-pill { font-size: 12px; padding: 1px 6px; border-radius: 999px; background: var(--inspector); border: 1px solid var(--divider); }
-  .msg-hover { display: none; gap: 3px; margin-bottom: 3px; }
-  .row:hover .msg-hover { display: flex; }
-  .msg-act { font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--divider); background: var(--inspector); color: var(--muted); cursor: pointer; }
+
+  /* Floating zero-jump macOS hover pill */
+  .msg-hover { opacity: 0; pointer-events: none; position: absolute; top: -24px; left: 4px; display: flex; gap: 2px; padding: 2px 4px; border-radius: 999px; background: rgba(38,40,44,.94); backdrop-filter: blur(10px); border: 1px solid var(--divider); box-shadow: 0 6px 18px var(--shadow); z-index: 25; transition: opacity .12s ease; }
+  body.light .msg-hover { background: rgba(255,255,255,.94); }
+  .row.me .msg-hover { left: auto; right: 4px; }
+  .row:hover .msg-hover { opacity: 1; pointer-events: auto; }
+  .msg-act { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: none; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
   .msg-act:hover { color: var(--text); background: var(--surface-hover); }
 
-  /* Composer Bar (exact macOS bottom bar: 3 icons + pill input + schedule + circular up-arrow) */
+  #scrollBottomBtn { position: absolute; right: 20px; bottom: 68px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--divider); background: var(--inspector); color: var(--text); box-shadow: 0 6px 18px var(--shadow); cursor: pointer; display: none; align-items: center; justify-content: center; z-index: 40; }
+  #scrollBottomBtn:hover { background: var(--surface-hover); }
+
+  /* Composer Bar (exact macOS bottom bar: 3 icons + auto-grow pill textarea + schedule + circular up-arrow) */
   #replyBar { display: none; padding: 7px 16px; background: var(--header); border-top: 1px solid var(--divider); align-items: center; justify-content: space-between; font-size: 12px; }
-  #snippetPopup { display: none; position: absolute; bottom: 58px; left: 16px; width: 300px; background: var(--inspector); border: 1px solid var(--divider); border-radius: 12px; box-shadow: 0 12px 28px var(--shadow); padding: 6px; z-index: 60; }
+  #snippetPopup { display: none; position: absolute; bottom: 58px; left: 16px; width: 320px; background: var(--inspector); border: 1px solid var(--divider); border-radius: 12px; box-shadow: 0 12px 28px var(--shadow); padding: 6px; z-index: 60; }
   .snip-item { padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 12px; }
   .snip-item:hover { background: var(--surface); }
-  #composer { padding: 9px 14px; background: var(--header); border-top: 1px solid var(--divider); display: flex; align-items: center; gap: 8px; }
-  #composer input[type="text"] { flex: 1; background: var(--input-bg); border: 1px solid rgba(255,255,255,.10); color: var(--text); border-radius: 999px; padding: 8px 15px; font-size: 13px; }
-  body.light #composer input[type="text"] { border-color: rgba(0,0,0,.14); }
-  #composer input[type="text"]::placeholder { color: var(--muted); }
-  #composer input[type="text"]:focus { outline: none; border-color: var(--accent); }
-  .send-circle { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--surface); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s, color .15s; }
+  #composer { padding: 9px 14px; background: var(--header); border-top: 1px solid var(--divider); display: flex; align-items: flex-end; gap: 8px; }
+  #composer textarea { flex: 1; background: var(--input-bg); border: 1px solid rgba(255,255,255,.10); color: var(--text); border-radius: 18px; padding: 7px 14px; font-size: 13px; line-height: 1.4; resize: none; max-height: 112px; overflow-y: auto; }
+  body.light #composer textarea { border-color: rgba(0,0,0,.14); }
+  #composer textarea::placeholder { color: var(--muted); }
+  #composer textarea:focus { outline: none; border-color: var(--accent); }
+  .send-circle { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--surface); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s, color .15s; margin-bottom: 2px; }
   .send-circle.ready { background: var(--accent); color: #fff; }
 
   /* Right Inspector (exact ContactInspectorView.swift flat surface + thin dividers) */
@@ -258,8 +297,67 @@ const TOKEN = "__KILAT_SESSION_TOKEN__";
 const AVATAR_PALETTE = ["#1473d9","#1c9473","#7852c7","#c75938","#2987ad","#a34785"];
 const SVG_GROUP = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>`;
 const SVG_PIN = `<svg class="pin-ico" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l2 2v5l-2 2v2h3v5l1 1 1-1v-5h3v-2l-2-2V7l2-2V3z"/></svg>`;
+const SVG_MUTE = `<svg class="mute-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
+const SVG_LOCK = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+const SVG_SIDEBAR = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>`;
 const SVG_FLAME = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2s.5 3.5-1.5 5.5C10 9.5 8 10.5 8 14a4 4 0 0 0 8 0c0-2-1-3.5-1-3.5s2.5 1.5 2.5 4.5a5.5 5.5 0 0 1-11 0c0-4.5 3-6.5 4.5-8.5S13.5 2 13.5 2z"/></svg>`;
-const SVG_HEART = `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+const SVG_FILE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+const SVG_CAM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 4l-1.5 2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L15 4H9zm3 5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>`;
+const SVG_CAL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`;
+const SVG_CHECK = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+const TITLE_COLORS = {
+  rose:   { label: "Rose",   hex: "#f43f5e", bg: "rgba(244,63,94,.16)",   bd: "rgba(244,63,94,.32)",   fg: "#fb7185" },
+  purple: { label: "Ungu",   hex: "#a855f7", bg: "rgba(168,85,247,.16)",  bd: "rgba(168,85,247,.32)",  fg: "#c084fc" },
+  indigo: { label: "Indigo", hex: "#6366f1", bg: "rgba(99,102,241,.16)",  bd: "rgba(99,102,241,.32)",  fg: "#818cf8" },
+  blue:   { label: "Biru",   hex: "#0a84ff", bg: "rgba(10,132,255,.16)",  bd: "rgba(10,132,255,.32)",  fg: "#60a5fa" },
+  green:  { label: "Hijau",  hex: "#22c55e", bg: "rgba(34,197,94,.16)",   bd: "rgba(34,197,94,.32)",   fg: "#4ade80" },
+  amber:  { label: "Amber",  hex: "#f59e0b", bg: "rgba(245,158,11,.16)",  bd: "rgba(245,158,11,.32)",  fg: "#fbbf24" },
+  gray:   { label: "Abu",    hex: "#8e8e93", bg: "rgba(142,142,147,.18)", bd: "rgba(142,142,147,.32)", fg: "#d1d5db" }
+};
+const TITLE_ICONS = {
+  heart:     `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
+  briefcase: `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4h4a2 2 0 0 1 2 2v1h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4V6a2 2 0 0 1 2-2zm4 3V6h-4v1h4z"/></svg>`,
+  users:     `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>`,
+  home:      `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>`,
+  star:      `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>`,
+  tag:       `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M21.41 11.58l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 .59 1.42l9 9a2 2 0 0 0 2.82 0l7-7a2 2 0 0 0 0-2.84zM6.5 8A1.5 1.5 0 1 1 8 6.5 1.5 1.5 0 0 1 6.5 8z"/></svg>`,
+  bolt:      `<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>`
+};
+const TITLE_PRESETS = [
+  { title: "Girlfriend", color: "rose",   icon: "heart" },
+  { title: "Boyfriend",  color: "indigo", icon: "heart" },
+  { title: "Boss",       color: "amber",  icon: "briefcase" },
+  { title: "Friend",     color: "blue",   icon: "users" },
+  { title: "Family",     color: "green",  icon: "home" },
+  { title: "VIP",        color: "purple", icon: "star" }
+];
+const SVG_HEART = TITLE_ICONS.heart;
+
+function normalizeTag(raw) {
+  if (!raw) return null;
+  if (typeof raw === "string") return { title: raw, color: "rose", icon: "heart" };
+  return { title: raw.title || "", color: raw.color || "rose", icon: raw.icon || "heart" };
+}
+
+function renderTitleBadge(raw, extraAttr = "") {
+  const t = normalizeTag(raw);
+  if (!t || !t.title) return "";
+  const c = TITLE_COLORS[t.color] || TITLE_COLORS.rose;
+  const ico = TITLE_ICONS[t.icon] || TITLE_ICONS.heart;
+  return `<span class="title-tag" ${extraAttr} style="background:${c.bg};color:${c.fg};border-color:${c.bd}">${ico}${esc(t.title)}</span>`;
+}
+
+function fmtBytes(n) {
+  if (!n || n <= 0) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+
+function toggleSidebar() {
+  document.getElementById("sidebar")?.classList.toggle("collapsed");
+}
 
 const DEFAULT_SNIPPETS = [
   { key: "/salam", text: "Assalamualaikum, halo!" },
@@ -572,23 +670,61 @@ function openCommandPalette() {
 }
 
 function editContactTitle(jid, curTitle) {
-  const existing = contactTitles[jid] || "";
-  openModal(`<h3 style="margin:0 0 8px">Atur Title Kontak</h3>
-    <div class="hint" style="margin-bottom:10px">Label khusus untuk <strong>${esc(curTitle)}</strong> (mis. Girlfriend, Friend, Boss).</div>
-    <input id="ctInput" class="field-inp" value="${esc(existing)}" placeholder="Kosongkan untuk menghapus title" />
-    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
-      <button class="secondary" onclick="closeModal()">Batal</button>
-      <button class="primary" id="ctSave">Simpan</button>
-    </div>`, card => {
-    const inp = card.querySelector("#ctInput"); inp.focus();
+  const existing = normalizeTag(contactTitles[jid]) || { title: "", color: "rose", icon: "heart" };
+  let draft = Object.assign({}, existing);
+  function draw(card) {
+    card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0;font-size:15px">Atur Title Kontak</h3>
+        <button class="link-btn" onclick="closeModal()">Tutup</button>
+      </div>
+      <div class="hint" style="margin-bottom:10px">Untuk: <strong>${esc(curTitle)}</strong></div>
+      <div id="ctPrev" style="margin-bottom:10px;min-height:22px;display:flex;align-items:center;gap:8px">
+        <span class="hint">Preview:</span>
+        ${draft.title ? renderTitleBadge(draft) : `<span class="hint">Belum ada title</span>`}
+      </div>
+      <div class="hint" style="margin-bottom:5px;font-weight:600">Preset Cepat</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+        ${TITLE_PRESETS.map((p, i) => `<button type="button" data-pr="${i}" style="background:none;border:none;padding:0;cursor:pointer">${renderTitleBadge(p)}</button>`).join("")}
+      </div>
+      <input id="ctInput" class="field-inp" value="${esc(draft.title)}" placeholder="Atau ketik title bebas (mis. Partner, Dosen, Klien)" />
+      <div style="display:flex;align-items:center;gap:8px;margin-top:12px">
+        <span class="hint" style="font-weight:600">Warna:</span>
+        ${Object.entries(TITLE_COLORS).map(([k, v]) => `<button type="button" data-col="${k}" title="${v.label}" style="width:18px;height:18px;border-radius:50%;background:${v.hex};border:2px solid ${draft.color === k ? "#fff" : "transparent"};cursor:pointer;padding:0"></button>`).join("")}
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:10px">
+        <span class="hint" style="font-weight:600">Ikon:</span>
+        ${Object.entries(TITLE_ICONS).map(([k, svg]) => `<button type="button" data-ico="${k}" class="ghost-icon ${draft.icon === k ? "active" : ""}" style="width:26px;height:26px">${svg}</button>`).join("")}
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+        ${contactTitles[jid] ? `<button class="secondary" id="ctDel" style="color:var(--danger)">Hapus Title</button>` : `<span></span>`}
+        <div style="display:flex;gap:8px">
+          <button class="secondary" onclick="closeModal()">Batal</button>
+          <button class="primary" id="ctSave">Simpan</button>
+        </div>
+      </div>`;
+    const inp = card.querySelector("#ctInput");
+    inp.oninput = () => {
+      draft.title = inp.value.trim();
+      card.querySelector("#ctPrev").innerHTML = `<span class="hint">Preview:</span> ` + (draft.title ? renderTitleBadge(draft) : `<span class="hint">Belum ada title</span>`);
+    };
+    card.querySelectorAll("[data-pr]").forEach(b => b.onclick = () => { draft = Object.assign({}, TITLE_PRESETS[Number(b.getAttribute("data-pr"))]); draw(card); });
+    card.querySelectorAll("[data-col]").forEach(b => b.onclick = () => { draft.color = b.getAttribute("data-col"); draw(card); });
+    card.querySelectorAll("[data-ico]").forEach(b => b.onclick = () => { draft.icon = b.getAttribute("data-ico"); draw(card); });
+    const del = card.querySelector("#ctDel");
+    if (del) del.onclick = () => {
+      delete contactTitles[jid]; localStorage.setItem("kilat_titles", JSON.stringify(contactTitles));
+      closeModal(); renderChats(); if (activeJid === jid) selectChat(jid, activeTitle, activeIsGroup);
+    };
     card.querySelector("#ctSave").onclick = () => {
       const v = inp.value.trim();
-      if (v) contactTitles[jid] = v; else delete contactTitles[jid];
+      if (v) contactTitles[jid] = { title: v, color: draft.color, icon: draft.icon };
+      else delete contactTitles[jid];
       localStorage.setItem("kilat_titles", JSON.stringify(contactTitles));
       closeModal(); renderChats();
       if (activeJid === jid) selectChat(jid, activeTitle, activeIsGroup);
     };
-  });
+  }
+  openModal("", card => draw(card));
 }
 
 function renderHome() {
@@ -598,10 +734,18 @@ function renderHome() {
   const s = lastStatus || { phase: "connecting" };
   const isLinked = s.phase === "connected" || (s.phase === "syncing" && chats.length > 0);
   if (isLinked) {
-    main.innerHTML = `<div class="center-wrap"><div class="pair-brand">
+    main.innerHTML = `<div class="center-wrap"><div class="pair-brand" style="max-width:420px">
       <div class="logo-lg">K</div>
-      <div style="font-size:20px;font-weight:600;margin-bottom:6px">Kilat Siap Digunakan</div>
-      <div class="hint">Pilih percakapan di panel kiri atau tekan <strong>Ctrl+K</strong> untuk Command Palette.</div>
+      <div style="font-size:21px;font-weight:600;margin-bottom:6px;letter-spacing:-.02em">Kilat Siap Digunakan</div>
+      <div class="hint" style="margin-bottom:14px">Pilih percakapan di panel kiri atau gunakan pintasan cepat di bawah.</div>
+      <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--surface);font-size:11.5px;color:var(--green);margin-bottom:18px">
+        <span class="online-dot"></span>${esc(friendlyPhase(s.phase))}
+      </div>
+      <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">
+        <button class="secondary" onclick="openNewChatModal()">Chat Baru (Ctrl+N)</button>
+        <button class="secondary" onclick="openCommandPalette()">Cari FTS5 (Ctrl+K)</button>
+        <button class="secondary" onclick="openVault()">Safe Vault</button>
+      </div>
     </div></div>`;
     return;
   }
@@ -728,7 +872,7 @@ function renderChats() {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
           <div style="display:flex;align-items:center;gap:5px;min-width:0">
             <div class="chat-title">${esc(c.title)}</div>
-            ${tag ? `<span class="title-tag">${SVG_HEART}${esc(tag)}</span>` : ""}
+            ${renderTitleBadge(tag)}
             ${st && st.current_days > 0 ? `<span class="streak-tag">${SVG_FLAME}${st.current_days}</span>` : ""}
           </div>
           <span class="chat-time ${hasUnread ? "unread" : ""}">${fmtTime(c.last_message_at)}</span>
@@ -736,7 +880,7 @@ function renderChats() {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px">
           <div class="chat-sub ${typingByJid[c.jid] ? "typing-txt" : ""}">${c.locked ? "Chat terkunci" : (typingByJid[c.jid] ? esc(typingByJid[c.jid]) : ((c.last_from_me ? "Anda: " : "") + esc(friendly(c.last_preview))))}</div>
           <div style="display:flex;align-items:center;gap:5px">
-            ${c.muted ? `<span style="font-size:10px;opacity:.55" title="Dibisukan">🔇</span>` : ""}
+            ${c.muted ? `<span title="Dibisukan">${SVG_MUTE}</span>` : ""}
             ${c.pinned && !hasUnread ? SVG_PIN : ""}
             ${hasUnread ? `<span class="badge ${c.muted ? "muted" : ""}">${c.unread_count}</span>` : ""}
           </div>
@@ -776,7 +920,7 @@ async function selectChat(jid, title, isGroup) {
   if (chatObj && chatObj.locked && !unlockedChats.has(jid)) {
     setInspectorVisible(false);
     main.innerHTML = `<div class="center-wrap"><div class="pair-brand" style="max-width:340px">
-      <div class="logo-lg">🔒</div>
+      <div class="logo-lg">${SVG_LOCK}</div>
       <div style="font-size:17px;font-weight:600;margin-bottom:6px">Chat "${esc(title)}" Terkunci</div>
       <div class="hint" style="margin-bottom:14px">Masukkan PIN lokal untuk melihat isi percakapan ini.</div>
       <button class="primary" id="unlockSingleBtn">Buka Kunci Chat</button>
@@ -793,11 +937,13 @@ async function selectChat(jid, title, isGroup) {
   main.innerHTML = `
     <header class="chat-head">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <button class="ghost-icon" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Sidebar">${SVG_SIDEBAR}</button>
         <div class="avatar sm" style="background:${avatarColor(title)}">${activeIsGroup ? SVG_GROUP : esc(initials(title))}</div>
         <div style="min-width:0">
           <div style="display:flex;align-items:center;gap:6px">
             <span class="head-title">${esc(title)}</span>
-            ${tag ? `<span class="title-tag">${SVG_HEART}${esc(tag)}</span>` : ""}
+            ${renderTitleBadge(tag)}
+            ${ghostModeActive ? `<span class="ghost-pill" title="Ghost Mode aktif">Ghost</span>` : ""}
           </div>
           <div class="head-sub" id="trustLine">${activeIsGroup ? "Grup WhatsApp" : "Signal E2EE"} <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="opacity:.7"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg></div>
         </div>
@@ -814,28 +960,30 @@ async function selectChat(jid, title, isGroup) {
     <div id="memBanner" class="mem-banner"><span id="memBannerText" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span><button class="link-btn" id="memBannerEdit">Edit</button></div>
     <div id="inChatSearch">
       <input id="inChatSearchInput" class="field-inp" placeholder="Cari teks di percakapan ini..." style="flex:1;padding:5px 10px" />
+      <span id="inChatCount" class="hint"></span>
       <button class="secondary" onclick="toggleInChatSearch(false)">Tutup</button>
     </div>
     <div id="timeline"></div>
+    <button id="scrollBottomBtn" title="Ke pesan terbaru"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></button>
     <div class="drop-overlay" id="dropOverlay">Lepas foto / file untuk mengirim terenkripsi E2EE</div>
     <div id="replyBar"><span id="replyBarText"></span><button class="link-btn" onclick="cancelReplyEdit()">Batal</button></div>
     <div id="snippetPopup"></div>
     <div id="composer">
-      <button class="ghost-icon" id="attachBtn" title="Lampirkan file">
+      <button class="ghost-icon" id="attachBtn" title="Lampirkan file" style="margin-bottom:2px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
       </button>
-      <button class="ghost-icon" id="snipBtn" title="Quick Snippets (/)">
+      <button class="ghost-icon" id="snipBtn" title="Quick Snippets (/)" style="margin-bottom:2px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/></svg>
       </button>
-      <button class="ghost-icon" id="photoBtn" title="Kirim foto">
+      <button class="ghost-icon" id="photoBtn" title="Kirim foto" style="margin-bottom:2px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="m21 15-5-5L5 19"/></svg>
       </button>
-      <input type="text" id="msgInput" placeholder="Tulis pesan..." />
-      <button class="ghost-icon" id="scheduleBtn" title="Jadwalkan pesan">
+      <textarea id="msgInput" rows="1" placeholder="Tulis pesan... (Shift+Enter baris baru)"></textarea>
+      <button class="ghost-icon" id="scheduleBtn" title="Jadwalkan pesan" style="margin-bottom:2px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>
       </button>
-      <button class="send-circle" id="sendBtn" onclick="sendMsg()" title="Kirim">
+      <button class="send-circle" id="sendBtn" onclick="sendMsg()" title="Kirim (Enter)">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
       </button>
     </div>`;
@@ -894,16 +1042,24 @@ async function selectChat(jid, title, isGroup) {
 
   const mi = document.getElementById("msgInput");
   const sb = document.getElementById("sendBtn");
-  mi.onkeydown = e => { if (e.key === "Enter") sendMsg(); };
+  const autoResize = () => { mi.style.height = "auto"; mi.style.height = Math.min(112, mi.scrollHeight) + "px"; };
+  mi.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); } };
   mi.onpaste = async e => {
     const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith("image/"));
     if (item) { const f = item.getAsFile(); if (f) { e.preventDefault(); await uploadFile(f); } }
   };
-  mi.oninput = () => { sb.classList.toggle("ready", mi.value.trim().length > 0); updateSnippetPopup(mi.value); };
-  document.getElementById("inChatSearchInput").oninput = e => { inChatFilter = e.target.value.trim().toLowerCase(); renderTimeline(); };
+  mi.oninput = () => { autoResize(); sb.classList.toggle("ready", mi.value.trim().length > 0); updateSnippetPopup(mi.value); };
+  const tlEl = document.getElementById("timeline");
+  const sbb = document.getElementById("scrollBottomBtn");
+  tlEl.onscroll = () => {
+    const dist = tlEl.scrollHeight - tlEl.scrollTop - tlEl.clientHeight;
+    sbb.style.display = dist > 140 ? "flex" : "none";
+  };
+  sbb.onclick = () => { tlEl.scrollTo({ top: tlEl.scrollHeight, behavior: "smooth" }); };
+  document.getElementById("inChatSearchInput").oninput = e => { inChatFilter = e.target.value.trim().toLowerCase(); renderTimeline(true); };
 
   setInspectorVisible(inspectorOpen);
-  await loadMessages();
+  await loadMessages(true);
   await loadInspector(jid, title);
 }
 
@@ -990,7 +1146,7 @@ async function loadInspector(jid, title) {
       <div style="text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center">
         <div class="avatar lg" style="background:${avatarColor(title)}">${activeIsGroup ? SVG_GROUP : esc(initials(title))}</div>
         <div style="font-size:15px;font-weight:600">${esc(title)}</div>
-        <div>${tag ? `<span class="title-tag" style="cursor:pointer" id="insTagBtn">${SVG_HEART}${esc(tag)}</span>` : `<button class="link-btn" id="insTagBtn">+ Tambah Title</button>`}</div>
+        <div>${tag ? renderTitleBadge(tag, `id="insTagBtn" style="cursor:pointer"`) : `<button class="link-btn" id="insTagBtn">+ Tambah Title</button>`}</div>
         <div class="hint">${esc(jid.replace(/@.*/, ""))}</div>
       </div>
       <div class="ins-div"></div>
@@ -1076,14 +1232,28 @@ function openTogetherModal() {
 async function openToolsModal() {
   const data = await api("/api/tools");
   const titleMap = Object.fromEntries(chats.map(c => [c.jid, c.title]));
-  openModal(`<h3 style="margin:0 0 10px">Alat &amp; Produktivitas</h3>
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0;font-size:15px">Alat &amp; Produktivitas</h3>
+      <button class="link-btn" onclick="closeModal()">Tutup</button>
+    </div>
     <div style="display:flex;flex-direction:column;gap:12px">
       <div><strong>Radar Janji (${data.promises.length})</strong>
-        ${data.promises.length ? data.promises.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px"><span>${p.done ? "✓ " : "· "}${esc(p.summary)} <span class="hint">(${esc(p.chat_title)})</span></span><button class="link-btn" data-tp="${esc(p.id)}" data-td="${!p.done}">${p.done ? "Batal" : "Selesai"}</button></div>`).join("") : `<div class="hint">Belum ada janji.</div>`}
+        ${data.promises.length ? data.promises.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;gap:8px"><span style="${p.done ? "text-decoration:line-through;opacity:.6" : ""}">${p.done ? "✓ " : "· "}${esc(p.summary)} <span class="hint">(${esc(p.chat_title)})</span></span><div style="display:flex;gap:8px;flex-shrink:0"><button class="link-btn" data-tp="${esc(p.id)}" data-td="${!p.done}">${p.done ? "Batal" : "Selesai"}</button><button class="link-btn" style="color:var(--danger)" data-dp="${esc(p.id)}">Hapus</button></div></div>`).join("") : `<div class="hint" style="margin-top:4px">Belum ada janji.</div>`}
+      </div>
+      <div class="ins-div"></div>
+      <div><strong>Pesan Terjadwal (${data.scheduled.length})</strong>
+        ${data.scheduled.length ? data.scheduled.map(s => `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;gap:8px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${esc(s.chat_title)}</strong>: ${esc(s.body_text)} <span class="hint">(${fmtTime(s.send_at_ms)})</span></span><button class="link-btn" style="color:var(--danger);flex-shrink:0" data-cs="${esc(s.id)}">Batalkan</button></div>`).join("") : `<div class="hint" style="margin-top:4px">Belum ada pesan terjadwal.</div>`}
+      </div>
+      <div class="ins-div"></div>
+      <div><strong>Quick Snippets (${snippets.length})</strong>
+        <div style="display:flex;gap:6px;margin-top:6px"><input id="snKey" class="field-inp" placeholder="/kode" style="width:95px" /><input id="snTxt" class="field-inp" placeholder="Isi balasan cepat..." /><button class="secondary" id="snAdd">Tambah</button></div>
+        <div style="margin-top:6px;display:flex;flex-direction:column;gap:3px">
+          ${snippets.map((s, i) => `<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0"><span><strong>${esc(s.key)}</strong> <span class="hint">${esc(s.text)}</span></span><button class="link-btn" style="color:var(--danger)" data-dsn="${i}">Hapus</button></div>`).join("")}
+        </div>
       </div>
       <div class="ins-div"></div>
       <div><strong>Streak Board (${data.streaks.length})</strong>
-        ${data.streaks.length ? data.streaks.slice(0,5).map(s => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${esc(titleMap[s.chat_jid] || s.chat_jid)}</span><strong style="color:var(--orange)">${s.current_days} hari</strong></div>`).join("") : `<div class="hint">Belum ada streak aktif.</div>`}
+        ${data.streaks.length ? data.streaks.slice(0,5).map(s => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${esc(titleMap[s.chat_jid] || s.chat_jid)}</span><strong style="color:var(--orange)">${s.current_days} hari</strong></div>`).join("") : `<div class="hint" style="margin-top:4px">Belum ada streak aktif.</div>`}
       </div>
       <div class="ins-div"></div>
       <div><strong>Link X-Ray Offline</strong>
@@ -1093,6 +1263,28 @@ async function openToolsModal() {
     </div>`, card => {
     card.querySelectorAll("[data-tp]").forEach(b => b.onclick = async () => {
       await api("/api/tool-action", { method: "POST", body: JSON.stringify({ action: "toggle_promise", id: b.getAttribute("data-tp"), done: b.getAttribute("data-td") === "true" }) });
+      openToolsModal();
+    });
+    card.querySelectorAll("[data-dp]").forEach(b => b.onclick = async () => {
+      await api("/api/tool-action", { method: "POST", body: JSON.stringify({ action: "delete_promise", id: b.getAttribute("data-dp") }) });
+      openToolsModal();
+    });
+    card.querySelectorAll("[data-cs]").forEach(b => b.onclick = async () => {
+      await api("/api/tool-action", { method: "POST", body: JSON.stringify({ action: "cancel_schedule", id: b.getAttribute("data-cs") }) });
+      toast("Jadwal dibatalkan"); openToolsModal();
+    });
+    card.querySelector("#snAdd").onclick = () => {
+      let k = (card.querySelector("#snKey").value || "").trim();
+      const t = (card.querySelector("#snTxt").value || "").trim();
+      if (!k || !t) return;
+      if (!k.startsWith("/")) k = "/" + k;
+      snippets.push({ key: k, text: t });
+      localStorage.setItem("kilat_snippets", JSON.stringify(snippets));
+      openToolsModal();
+    };
+    card.querySelectorAll("[data-dsn]").forEach(b => b.onclick = () => {
+      snippets.splice(Number(b.getAttribute("data-dsn")), 1);
+      localStorage.setItem("kilat_snippets", JSON.stringify(snippets));
       openToolsModal();
     });
     card.querySelector("#xrGo").onclick = async () => {
@@ -1109,6 +1301,7 @@ async function toggleGhostQuick() {
   await api("/api/settings", { method: "POST", body: JSON.stringify(s) });
   ghostModeActive = s.ghost_mode;
   toast(ghostModeActive ? "Ghost Mode aktif" : "Ghost Mode dimatikan");
+  if (activeView === "chat" && activeJid) selectChat(activeJid, activeTitle, activeIsGroup);
 }
 
 function openOfflineDigest() {
@@ -1170,10 +1363,70 @@ async function fetchMediaPreview(jid, msgId) {
   } catch (_) { mediaCache.set(key, "err"); }
 }
 
-async function loadMessages() {
+async function loadMessages(forceScroll = false) {
   if (!activeJid || activeView !== "chat") return;
   currentMessages = await api("/api/messages?jid=" + encodeURIComponent(activeJid));
-  renderTimeline();
+  renderTimeline(forceScroll);
+}
+
+function formatBodyHtml(text) {
+  const escaped = esc(text);
+  const linked = escaped.replace(/(https?:\/\/[^\s<]+)/g, u => `<a class="msg-link" href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  if (!inChatFilter) return linked;
+  const re = new RegExp("(" + inChatFilter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+  return linked.replace(re, `<mark class="hl">$1</mark>`);
+}
+
+function renderKilatTogetherCard(raw, isFromMe, timeText) {
+  const p = raw.trim().slice(7, -1).split("|");
+  const kind = p[0] || "";
+  if (kind === "PING") {
+    return `<div class="kt-pill kt-rose"><span style="color:#f472b6">${SVG_HEART}</span><strong>${isFromMe ? "Ping terkirim" : "Thinking of you"}</strong><span class="hint">${timeText}</span></div>`;
+  }
+  if (kind === "SNAP_REQ") {
+    return `<div class="kt-card kt-rose">
+      <div class="kt-ico">${SVG_CAM}</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:600">${isFromMe ? "Permintaan Live Snap" : "Meminta Live Snap"}</div><div class="hint">${isFromMe ? "Menunggu balasan · " + timeText : "Kamera hanya terbuka jika setuju"}</div></div>
+      ${!isFromMe ? `<button class="primary" style="background:#ec4899;padding:4px 10px;font-size:11.5px" data-snap-reply="1">Jepret</button>` : ""}
+    </div>`;
+  }
+  if (kind === "MOOD") {
+    return `<div class="kt-card kt-purple"><div class="kt-ico">${TITLE_ICONS.star}</div><div><div style="font-weight:600">${esc(p[2] || "Mood")}</div><div class="hint">Status mood · ${timeText}</div></div></div>`;
+  }
+  if (kind === "EVENT") {
+    const dt = p[2] || "";
+    let badge = dt;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+      const diff = Math.ceil((new Date(dt + "T00:00:00") - new Date().setHours(0,0,0,0)) / 86400000);
+      badge = dt + " · " + (diff === 0 ? "Hari ini" : (diff > 0 ? "H-" + diff : Math.abs(diff) + " hr lalu"));
+    }
+    return `<div class="kt-card kt-orange"><div class="kt-ico">${SVG_CAL}</div><div><div style="font-weight:600">${esc(p[1] || "Tanggal penting")}</div><div class="hint">${esc(badge)}</div></div></div>`;
+  }
+  if (kind === "BUCKET") {
+    const isDone = p[1] === "DONE";
+    const label = isDone ? (p[3] === "1" ? "Bucket list selesai" : "Bucket list dibuka kembali") : (p[3] || "Bucket List");
+    return `<div class="kt-card kt-teal"><div class="kt-ico">${SVG_CHECK}</div><div><div style="font-weight:600">${esc(label)}</div><div class="hint">Bucket List · ${timeText}</div></div></div>`;
+  }
+  return `<div class="kt-pill kt-purple"><strong>${esc(friendly(raw))}</strong><span class="hint">${timeText}</span></div>`;
+}
+
+async function openAttachment(jid, msgId, kind, fileName) {
+  const key = jid + "|" + msgId;
+  try {
+    toast("Memuat media...");
+    const res = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN } });
+    if (!res.ok) throw new Error("Gagal mengunduh media");
+    const ct = res.headers.get("content-type") || "";
+    const url = URL.createObjectURL(await res.blob());
+    if (ct.startsWith("video/") || ct.startsWith("audio/")) {
+      mediaCache.set(key, { url, ct });
+      renderTimeline(false);
+    } else {
+      const a = document.createElement("a");
+      a.href = url; a.download = fileName || "kilat-file"; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+  } catch (e) { toast(e.message); }
 }
 
 function dayLabel(ms) {
@@ -1186,53 +1439,80 @@ function dayLabel(ms) {
   return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
 
-function renderTimeline() {
+function renderTimeline(forceScroll = false) {
   const tl = document.getElementById("timeline");
   if (!tl) return;
+  const wasNearBottom = forceScroll || (tl.scrollHeight - tl.scrollTop - tl.clientHeight < 120);
   const list = inChatFilter ? currentMessages.filter(m => (m.body_text || "").toLowerCase().includes(inChatFilter)) : currentMessages;
+  const cnt = document.getElementById("inChatCount");
+  if (cnt) cnt.textContent = inChatFilter ? (list.length + " ditemukan") : "";
   let lastDay = "";
   tl.innerHTML = list.map((m, idx) => {
+    const prev = idx > 0 ? list[idx - 1] : null;
     const curDay = dayLabel(m.timestamp);
     const sepHtml = curDay && curDay !== lastDay ? `<div class="date-sep"><span>${esc(curDay)}</span></div>` : "";
+    const isGrouped = !sepHtml && prev && prev.is_from_me === m.is_from_me && prev.sender_jid === m.sender_jid && (m.timestamp - prev.timestamp) < 180000;
     lastDay = curDay;
     const raw = m.deleted_original_body || m.body_text || "";
     const isKilat = raw.trim().startsWith("[KILAT:") && raw.trim().endsWith("]");
     const isImg = m.media_kind === "image" || m.media_kind === "sticker";
     const key = activeJid + "|" + m.id;
-    const cached = isImg ? mediaCache.get(key) : null;
+    const cached = mediaCache.get(key);
     if (isImg && !cached) fetchMediaPreview(activeJid, m.id);
     const hasImgUrl = typeof cached === "string" && cached.startsWith("blob:");
-    const isBorderless = isImg && hasImgUrl && !raw.trim() && !m.deleted_original_body;
-    const mediaHtml = isImg
-      ? (hasImgUrl ? `<div class="media-box"><img class="${m.media_kind === "sticker" ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" /><a class="media-dl" href="${cached}" download="${esc(m.media_file_name || "kilat-media.jpg")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
-                   : `<div class="media-pill">${m.media_kind === "sticker" ? "Stiker" : "Memuat gambar..."}</div>`)
-      : (m.media_kind ? `<div class="media-pill">${esc(m.media_kind.toUpperCase())}${m.media_file_name ? " · " + esc(m.media_file_name) : ""}</div>` : "");
+    const hasStream = cached && typeof cached === "object" && cached.url;
+    const isBorderless = (isImg && hasImgUrl && !raw.trim() && !m.deleted_original_body) || isKilat;
+    let mediaHtml = "";
+    if (isImg) {
+      mediaHtml = hasImgUrl
+        ? `<div class="media-box"><img class="${m.media_kind === "sticker" ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" /><a class="media-dl" href="${cached}" download="${esc(m.media_file_name || "kilat-media.jpg")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
+        : `<div class="media-pill">${m.media_kind === "sticker" ? "Stiker" : "Memuat gambar..."}</div>`;
+    } else if (m.media_kind) {
+      if (hasStream && cached.ct.startsWith("video/")) {
+        mediaHtml = `<video class="media-video" src="${cached.url}" controls preload="metadata"></video>`;
+      } else if (hasStream && cached.ct.startsWith("audio/")) {
+        mediaHtml = `<audio class="media-audio" src="${cached.url}" controls></audio>`;
+      } else {
+        const label = m.media_file_name || (m.media_kind === "video" ? "Video" : (m.media_kind === "audio" ? "Pesan Suara" : "Dokumen"));
+        const sub = (m.media_kind === "video" || m.media_kind === "audio" ? "Klik untuk putar" : "Klik untuk unduh") + (m.media_size > 0 ? " · " + fmtBytes(m.media_size) : "");
+        mediaHtml = `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(label)}</div><div class="hint">${esc(sub)}</div></div></div>`;
+      }
+    }
     const tick = m.is_from_me ? (m.status === "read" ? " ✓✓" : (m.status === "delivered" ? " ✓✓" : (m.status === "sent" ? " ✓" : " …"))) : "";
-    return `${sepHtml}<div class="row ${m.is_from_me ? "me" : ""}" data-mi="${idx}">
+    const innerContent = isKilat
+      ? renderKilatTogetherCard(raw, m.is_from_me, fmtTime(m.timestamp))
+      : `${activeIsGroup && !m.is_from_me && !isGrouped && m.sender_name ? `<div style="font-size:11px;font-weight:600;color:${avatarColor(m.sender_name)};margin-bottom:2px">${esc(m.sender_name)}</div>` : ""}
+          ${m.quoted_text ? `<div class="quote-box"><strong>${esc(m.quoted_sender || "Balasan")}</strong><div>${esc(m.quoted_text.slice(0,90))}</div></div>` : ""}
+          ${m.deleted_original_body ? `<div style="font-size:10px;color:var(--amber);font-weight:600;margin-bottom:2px">Anti-Delete Vault</div>` : ""}
+          ${mediaHtml}
+          ${raw.trim() ? `<div>${formatBodyHtml(raw)}</div>` : ""}
+          <div class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}${tick}</div>`;
+    return `${sepHtml}<div class="row ${m.is_from_me ? "me" : ""} ${isGrouped ? "grouped" : ""}" data-mi="${idx}">
       <div class="msg-wrap">
         <div class="msg-hover">
           <button class="msg-act" data-ma="reply">Balas</button>
           <button class="msg-act" data-ma="rx" data-e="👍">👍</button>
           <button class="msg-act" data-ma="rx" data-e="❤️">❤️</button>
           <button class="msg-act" data-ma="rx" data-e="😂">😂</button>
-          ${m.is_from_me && !m.media_kind && !m.deleted_original_body ? `<button class="msg-act" data-ma="edit">Edit</button><button class="msg-act" data-ma="revoke">Hapus</button>` : ""}
+          ${m.is_from_me && !m.media_kind && !m.deleted_original_body && !isKilat ? `<button class="msg-act" data-ma="edit">Edit</button><button class="msg-act" data-ma="revoke">Hapus</button>` : ""}
           ${m.is_edited ? `<button class="msg-act" data-ma="rev">Riwayat</button>` : ""}
+          <button class="msg-act" data-ma="promise">Janji</button>
           <button class="msg-act" data-ma="evidence">Vault</button>
         </div>
-        <div class="bubble ${isKilat ? "kilat-card" : ""} ${isBorderless ? "borderless" : ""}">
-          ${activeIsGroup && !m.is_from_me && m.sender_name ? `<div style="font-size:11px;font-weight:600;color:${avatarColor(m.sender_name)};margin-bottom:2px">${esc(m.sender_name)}</div>` : ""}
-          ${m.quoted_text ? `<div class="quote-box"><strong>${esc(m.quoted_sender || "Balasan")}</strong><div>${esc(m.quoted_text.slice(0,90))}</div></div>` : ""}
-          ${m.deleted_original_body ? `<div style="font-size:10px;color:var(--amber);font-weight:600">Anti-Delete Vault</div>` : ""}
-          ${mediaHtml}
-          ${raw.trim() ? `<div>${esc(isKilat ? friendly(raw) : raw)}</div>` : ""}
-          <div class="ts">${fmtTime(m.timestamp)}${m.is_edited ? " · diedit" : ""}${tick}</div>
-        </div>
+        <div class="bubble ${isBorderless ? "borderless" : ""}">${innerContent}</div>
         ${m.reactions && m.reactions.length ? `<div class="rx-row">${m.reactions.map(r => `<span class="rx-pill">${esc(r.emoji)}</span>`).join("")}</div>` : ""}
       </div>
     </div>`;
   }).join("");
 
   tl.querySelectorAll("img[data-zoom]").forEach(img => img.onclick = () => openLightbox(img.getAttribute("data-zoom")));
+  tl.querySelectorAll("[data-open-media]").forEach(el => el.onclick = () => {
+    const m = list[Number(el.getAttribute("data-open-media"))];
+    openAttachment(activeJid, m.id, m.media_kind, m.media_file_name);
+  });
+  tl.querySelectorAll("[data-snap-reply]").forEach(btn => btn.onclick = () => {
+    const f = document.getElementById("hiddenFileInput"); f.accept = "image/*"; f.click();
+  });
   tl.querySelectorAll(".row").forEach(row => {
     const m = list[Number(row.getAttribute("data-mi"))];
     row.querySelectorAll("[data-ma]").forEach(btn => btn.onclick = async () => {
@@ -1240,12 +1520,13 @@ function renderTimeline() {
       if (a === "reply") startReply(m);
       else if (a === "edit") startEdit(m);
       else if (a === "rev") openRevisionsModal(activeJid, m.id);
-      else if (a === "rx") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "react", jid: activeJid, msg_id: m.id, sender_jid: m.sender_jid, is_from_me: m.is_from_me, text: btn.getAttribute("data-e") }) }); await loadMessages(); }
-      else if (a === "revoke") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "revoke", jid: activeJid, msg_id: m.id }) }); toast("Pesan ditarik"); await loadMessages(); }
+      else if (a === "rx") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "react", jid: activeJid, msg_id: m.id, sender_jid: m.sender_jid, is_from_me: m.is_from_me, text: btn.getAttribute("data-e") }) }); await loadMessages(false); }
+      else if (a === "revoke") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "revoke", jid: activeJid, msg_id: m.id }) }); toast("Pesan ditarik"); await loadMessages(false); }
+      else if (a === "promise") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "promise", jid: activeJid, msg_id: m.id, text: (m.body_text || "Tindak lanjut").slice(0,120) }) }); toast("Ditambahkan ke Radar Janji"); }
       else if (a === "evidence") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "evidence", jid: activeJid, msg_id: m.id }) }); toast("Tersimpan di Evidence Vault"); }
     });
   });
-  tl.scrollTop = tl.scrollHeight;
+  if (wasNearBottom) tl.scrollTop = tl.scrollHeight;
 }
 
 function startReply(m) {
@@ -1274,6 +1555,7 @@ async function sendMsg() {
   const body = (inp?.value || "").trim();
   if (!body || !activeJid) return;
   inp.value = "";
+  inp.style.height = "auto";
   document.getElementById("sendBtn")?.classList.remove("ready");
   const pop = document.getElementById("snippetPopup"); if (pop) pop.style.display = "none";
   if (editTarget) {
@@ -1283,7 +1565,7 @@ async function sendMsg() {
     const rp = replyTarget; cancelReplyEdit();
     await api("/api/send", { method: "POST", body: JSON.stringify({ jid: activeJid, body, quoted_id: rp?.id, quoted_sender: rp?.sender_jid, quoted_text: rp?.body_text?.slice(0,120) }) });
   }
-  await loadMessages();
+  await loadMessages(true);
   await refreshAll();
 }
 
@@ -1342,8 +1624,9 @@ async function refreshAll() {
     applyStatusSnapshot(s);
     chats = await api("/api/chats");
     try {
-      const td = await api("/api/tools");
+      const [td, st] = await Promise.all([api("/api/tools"), api("/api/settings")]);
       streaksByJid = Object.fromEntries((td.streaks || []).map(x => [x.chat_jid, x]));
+      ghostModeActive = !!st.ghost_mode;
     } catch (_) {}
     renderChats();
     if (activeView === "home") {

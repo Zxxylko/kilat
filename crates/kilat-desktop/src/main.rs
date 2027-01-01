@@ -440,7 +440,7 @@ async fn api_qr_svg(
         .into_response())
 }
 
-fn safe_image_mime(bytes: &[u8]) -> Option<&'static str> {
+fn safe_inline_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some("image/jpeg")
     } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
@@ -449,6 +449,18 @@ fn safe_image_mime(bytes: &[u8]) -> Option<&'static str> {
         Some("image/webp")
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some("image/gif")
+    } else if bytes.starts_with(b"OggS") {
+        Some("audio/ogg")
+    } else if bytes.starts_with(b"ID3") || (bytes.len() >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
+        Some("audio/mpeg")
+    } else if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        Some("video/webm")
+    } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        if &bytes[8..12] == b"M4A " {
+            Some("audio/mp4")
+        } else {
+            Some("video/mp4")
+        }
     } else {
         None
     }
@@ -476,7 +488,7 @@ async fn api_media(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
 
-    if let Some(mime) = safe_image_mime(&bytes) {
+    if let Some(mime) = safe_inline_mime(&bytes) {
         Ok((
             [
                 (header::CONTENT_TYPE, mime),
@@ -1077,10 +1089,15 @@ fn open_native_window(url: &str) {
     #[cfg(target_os = "windows")]
     {
         let app_arg = format!("--app={url}");
+        let size_arg = "--window-size=1240,800";
         let launched = std::process::Command::new("msedge")
-            .arg(&app_arg)
+            .args([&app_arg, size_arg])
             .spawn()
             .is_ok()
+            || std::process::Command::new("chrome")
+                .args([&app_arg, size_arg])
+                .spawn()
+                .is_ok()
             || std::process::Command::new("cmd")
                 .args(["/C", "start", "", url])
                 .spawn()
