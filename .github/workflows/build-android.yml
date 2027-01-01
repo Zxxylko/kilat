@@ -47,12 +47,16 @@ jobs:
       - name: Build kilat-core for Android arm64-v8a
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          # Keep ELF symbols until after uniffi-bindgen generates Kotlin bindings.
+          CARGO_PROFILE_RELEASE_STRIP: "none"
         run: |
           mkdir -p apps/android/app/src/main/jniLibs
           cargo ndk -t arm64-v8a -o apps/android/app/src/main/jniLibs \
             build --release -p kilat-core --no-default-features --features vendored-openssl
 
       - name: Generate Kotlin UniFFI bindings
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           rm -rf apps/android/app/src/main/java/uniffi
           test -f apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so
@@ -61,7 +65,14 @@ jobs:
             --library apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so \
             --language kotlin \
             --out-dir apps/android/app/src/main/java
-          test -f apps/android/app/src/main/java/uniffi/kilat_core/kilat_core.kt
+          find apps/android/app/src/main/java -maxdepth 4 -type f
+          test -s apps/android/app/src/main/java/uniffi/kilat_core/kilat_core.kt
+          grep -q "uniffiCheckApiChecksums" apps/android/app/src/main/java/uniffi/kilat_core/kilat_core.kt
+          # Strip debug/local symbols after bindgen while preserving exported .dynsym for JNA/UniFFI.
+          STRIP_BIN="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -name llvm-strip | head -n 1)"
+          if [ -n "$STRIP_BIN" ]; then
+            "$STRIP_BIN" --strip-unneeded apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so
+          fi
           ls -lh apps/android/app/src/main/jniLibs/arm64-v8a/libkilat_core.so apps/android/app/src/main/java/uniffi/kilat_core/kilat_core.kt
 
       - name: Setup Gradle
