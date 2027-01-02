@@ -687,10 +687,7 @@ struct SharedMediaGallerySheet: View {
                 }
             }
         }
-        .frame(width: 620, height: 520)
-        .onDisappear {
-            vm.closeSharedMediaGallery()
-        }
+        .frame(minWidth: 580, minHeight: 460)
     }
 
     private func emptyState(icon: String, text: String) -> some View {
@@ -704,5 +701,52 @@ struct SharedMediaGallerySheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 80)
+    }
+}
+
+/// Native macOS `NSWindow` controller for Shared Media, Files & Links.
+/// Completely immune to SwiftUI `.sheet(...)` chain collisions and supports native resize/move.
+@MainActor
+final class SharedMediaWindowController: NSObject, NSWindowDelegate {
+    static let shared = SharedMediaWindowController()
+    private var window: NSWindow?
+    private weak var boundVM: KilatViewModel?
+
+    func show(vm: KilatViewModel, title: String) {
+        boundVM = vm
+        let host = NSHostingController(rootView: SharedMediaGallerySheet(vm: vm))
+        if let existing = window {
+            existing.title = "Media, File & Tautan · \(title)"
+            existing.contentViewController = host
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 540),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Media, File & Tautan · \(title)"
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.contentViewController = host
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        window = win
+    }
+
+    func closeIfOpen() {
+        if let win = window, win.isVisible {
+            win.orderOut(nil)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let vm = boundVM, vm.isSharedMediaSheetPresented {
+            vm.closeSharedMediaGallery()
+        }
     }
 }

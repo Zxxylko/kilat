@@ -324,12 +324,6 @@ private struct RootContainerView: View {
             .sheet(isPresented: $vm.isLiveSnapSheetPresented) {
                 LiveSnapSheet(vm: vm)
             }
-            .background(
-                Color.clear
-                    .sheet(isPresented: $vm.isSharedMediaSheetPresented) {
-                        SharedMediaGallerySheet(vm: vm)
-                    }
-            )
             .sheet(isPresented: Binding(
                 get: { vm.activeVideoPlayerURL != nil },
                 set: { if !$0 { vm.closeInAppVideoPlayer() } }
