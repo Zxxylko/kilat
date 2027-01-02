@@ -251,8 +251,8 @@ struct ContactInspectorView: View {
                     Button("Lihat Semua") {
                         vm.openSharedMediaGallery(for: chat)
                     }
-                    .buttonStyle(.link)
-                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                 }
             }
 

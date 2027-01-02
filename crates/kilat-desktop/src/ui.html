@@ -313,7 +313,7 @@
 
 <div id="contextMenu" class="menu-pop"></div>
 <div id="modalBg" class="modal-bg"><div id="modalCard" class="modal-card"></div></div>
-<div id="lightbox" onclick="this.style.display='none'"><img id="lightboxImg" alt="Preview" /></div>
+<div id="lightbox" onclick="if(event.target===this)closeLightbox()"><img id="lightboxImg" alt="Preview" style="display:none" /><video id="lightboxVid" controls playsinline style="display:none;max-width:92vw;max-height:90vh;border-radius:12px;background:#000"></video></div>
 <div id="lockOverlay">
   <div style="text-align:center;max-width:300px;width:100%;padding:24px">
     <div class="logo-lg">K</div>
@@ -635,7 +635,7 @@ document.addEventListener("keydown", e => {
   }
   else if (e.key === "Escape") {
     closeMenu(); closeModal();
-    document.getElementById("lightbox").style.display = "none";
+    closeLightbox();
     cancelReplyEdit();
     toggleInChatSearch(false);
   }
@@ -1478,11 +1478,10 @@ async function loadInspector(jid, title) {
       </div>
       <div class="ins-div"></div>
       <div style="display:flex;flex-direction:column;gap:6px">
-        <div class="ins-title"><span>Media &amp; File</span><button class="link-btn" id="openGalleryBtn">Lihat Semua</button></div>
+        <div class="ins-title"><span>Media &amp; File</span><button class="link-btn" id="openGalleryBtn" onclick="openSharedMediaGallery(activeJid, activeTitle)">Lihat Semua</button></div>
         ${sharedImgs.length ? `<div class="media-grid">${sharedImgs.map(m => `<img src="${mediaCache.get(jid + "|" + m.id)}" onclick="openLightbox(this.src)" />`).join("")}</div>` : `<div class="hint">Buka galeri untuk melihat seluruh foto, video, file &amp; tautan.</div>`}
       </div>
     </div>`;
-    ins.querySelector("#openGalleryBtn").onclick = () => openSharedMediaGallery(jid, title);
     ins.querySelector("#insTagBtn").onclick = () => editContactTitle(jid, title);
     ins.querySelector("#editMemBtn").onclick = () => openSaveContactModal(jid, d.full_name || title, d.private_note || "");
     ins.querySelector("#vipBtn").onclick = async () => {
@@ -1621,108 +1620,203 @@ function openTogetherModal() {
 }
 
 async function openSharedMediaGallery(jid, title) {
+  if (!jid) return;
   let tab = "media";
   let q = "";
   let allMsgs = [];
   let observer = null;
+  let closed = false;
   const gCache = new Map();
+  const inflight = new Set();
+  const controllers = new Map();
+  let activeFetches = 0;
+  const pendingQueue = [];
 
-  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <h3 style="margin:0;font-size:15px">Media, File &amp; Tautan · ${esc(title)}</h3>
-      <button class="link-btn" id="smClose">Tutup</button>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
-      <div style="display:flex;gap:5px">
-        <button class="pill-btn active" data-smt="media">Media</button>
-        <button class="pill-btn" data-smt="files">File</button>
-        <button class="pill-btn" data-smt="links">Tautan</button>
+  function runQueued(fn) {
+    if (closed) return;
+    if (activeFetches < 4) {
+      activeFetches++;
+      Promise.resolve().then(fn).finally(() => {
+        activeFetches--;
+        const next = pendingQueue.shift();
+        if (next && !closed) runQueued(next);
+      });
+    } else {
+      pendingQueue.push(fn);
+    }
+  }
+
+  openModal(`
+    <div class="vault-head">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        <strong style="font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Media, File &amp; Tautan · ${esc(title || "")}</strong>
       </div>
-      <input id="smFilter" class="field-inp" placeholder="Filter..." style="width:160px;padding:5px 9px;font-size:12px" />
+      <button class="secondary" id="smClose">Tutup</button>
     </div>
-    <div id="smBody" style="min-height:240px;max-height:56vh;overflow-y:auto"><div class="empty">Memuat riwayat media...</div></div>`, async card => {
+    <div class="vault-toolbar">
+      <div style="display:flex;gap:5px">
+        <button class="pill-btn active" data-smt="media" id="smTabMedia">Media</button>
+        <button class="pill-btn" data-smt="files" id="smTabFiles">File</button>
+        <button class="pill-btn" data-smt="links" id="smTabLinks">Tautan</button>
+      </div>
+      <input id="smFilter" class="field-inp" placeholder="Filter nama atau tautan..." style="width:200px;padding:5px 10px;font-size:12px" />
+    </div>
+    <div id="smBody" class="vault-body"><div class="empty">Memuat riwayat media...</div></div>`, async card => {
     const body = card.querySelector("#smBody");
     const closeAndClean = () => {
+      closed = true;
       if (observer) observer.disconnect();
+      controllers.forEach(c => { try { c.abort(); } catch (_) {} });
+      controllers.clear();
+      pendingQueue.length = 0;
       gCache.forEach(u => { if (typeof u === "string" && u.startsWith("blob:")) URL.revokeObjectURL(u); });
       gCache.clear();
+      inflight.clear();
       closeModal();
     };
     card.querySelector("#smClose").onclick = closeAndClean;
 
-    async function loadGalleryThumb(tile) {
+    function paintTile(tile, url, kind) {
+      const isVid = kind === "video" || kind === "video_note" || kind === "ptv";
+      tile.innerHTML = `<img src="${url}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block" />` +
+        (isVid ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.28);color:#fff;font-size:18px">▶</span>` : "");
+    }
+
+    function saveThumbToSsd(msgId, imgEl) {
+      try {
+        const c = document.createElement("canvas");
+        const s = Math.min(1, 200 / Math.max(imgEl.width || 1, imgEl.height || 1));
+        c.width = Math.max(1, Math.round((imgEl.width || 1) * s));
+        c.height = Math.max(1, Math.round((imgEl.height || 1) * s));
+        c.getContext("2d").drawImage(imgEl, 0, 0, c.width, c.height);
+        const b64 = c.toDataURL("image/jpeg", 0.72).split(",")[1];
+        if (b64) api("/api/thumb-put", { method: "POST", body: JSON.stringify({ msg_id: msgId, data_b64: b64 }) }).catch(() => {});
+      } catch (_) {}
+    }
+
+    function loadGalleryThumb(tile) {
       const msgId = tile.getAttribute("data-mid");
-      const kind = tile.getAttribute("data-kind");
-      if (gCache.has(msgId)) {
-        const u = gCache.get(msgId);
-        if (u && u.startsWith("blob:")) tile.innerHTML = `<img src="${u}" style="width:100%;height:100%;object-fit:cover" />` + (kind === "video" || kind === "video_note" ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);color:#fff;font-size:18px">▶</span>` : "");
-        return;
-      }
-      gCache.set(msgId, "loading");
-      // 1. Instant SSD thumb cache hit (< 2 ms)
-      try {
-        const tr = await fetch("/api/thumb?msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN } });
-        if (tr.ok) {
-          const url = URL.createObjectURL(await tr.blob());
-          gCache.set(msgId, url);
-          tile.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover" />` + (kind === "video" || kind === "video_note" ? `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);color:#fff;font-size:18px">▶</span>` : "");
-          return;
+      const kind = tile.getAttribute("data-kind") || "";
+      if (closed || !msgId) return;
+      const existing = gCache.get(msgId);
+      if (existing) { paintTile(tile, existing, kind); return; }
+      if (inflight.has(msgId)) return;
+      inflight.add(msgId);
+
+      runQueued(async () => {
+        if (closed || !tile.isConnected) { inflight.delete(msgId); return; }
+        const ac = new AbortController();
+        controllers.set(msgId, ac);
+        try {
+          // 1. Instant (< 2 ms) SSD thumb cache hit
+          const tr = await fetch("/api/thumb?msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN }, signal: ac.signal });
+          if (tr.ok && !closed) {
+            const url = URL.createObjectURL(await tr.blob());
+            gCache.set(msgId, url);
+            paintTile(tile, url, kind);
+            return;
+          }
+          // 2. Fallback to encrypted local media cache / WhatsApp CDN
+          const r = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN }, signal: ac.signal });
+          if (!r.ok || closed) { tile.innerHTML = `<span class="hint">—</span>`; return; }
+          const ct = r.headers.get("content-type") || "";
+          const blob = await r.blob();
+          const url = URL.createObjectURL(blob);
+          if (ct.startsWith("image/")) {
+            gCache.set(msgId, url);
+            paintTile(tile, url, kind);
+            const im = new Image();
+            im.onload = () => saveThumbToSsd(msgId, im);
+            im.src = url;
+          } else if (ct.startsWith("video/")) {
+            // Capture lightweight first-frame poster for instant future scroll
+            const v = document.createElement("video");
+            v.muted = true; v.preload = "metadata"; v.playsInline = true; v.src = url;
+            v.onloadeddata = () => {
+              try {
+                const c = document.createElement("canvas");
+                const s = Math.min(1, 200 / Math.max(v.videoWidth || 1, v.videoHeight || 1));
+                c.width = Math.max(1, Math.round((v.videoWidth || 200) * s));
+                c.height = Math.max(1, Math.round((v.videoHeight || 200) * s));
+                c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+                c.toBlob(tb => {
+                  URL.revokeObjectURL(url);
+                  if (!tb || closed) return;
+                  const turl = URL.createObjectURL(tb);
+                  gCache.set(msgId, turl);
+                  paintTile(tile, turl, kind);
+                  const b64 = c.toDataURL("image/jpeg", 0.72).split(",")[1];
+                  if (b64) api("/api/thumb-put", { method: "POST", body: JSON.stringify({ msg_id: msgId, data_b64: b64 }) }).catch(() => {});
+                }, "image/jpeg", 0.72);
+              } catch (_) { URL.revokeObjectURL(url); }
+            };
+            v.onerror = () => { URL.revokeObjectURL(url); tile.innerHTML = `<span style="font-size:18px;opacity:.75">▶</span>`; };
+          } else {
+            URL.revokeObjectURL(url);
+            tile.innerHTML = `<span class="hint">File</span>`;
+          }
+        } catch (_) {
+          // Aborted on fast scroll — clean reset
+        } finally {
+          inflight.delete(msgId);
+          controllers.delete(msgId);
         }
-      } catch (_) {}
-      // 2. Fetch full media once, downscale to tiny JPEG, store in SSD cache
-      if (kind === "video" || kind === "video_note") {
-        tile.innerHTML = `<span style="font-size:18px;opacity:.75">▶</span>`;
-        return;
-      }
-      try {
-        const r = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(msgId), { headers: { "X-Kilat-Token": TOKEN } });
-        if (!r.ok) return;
-        const blob = await r.blob();
-        const url = URL.createObjectURL(blob);
-        gCache.set(msgId, url);
-        tile.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover" />`;
-        // Save lightweight SSD thumbnail asynchronously
-        const im = new Image();
-        im.onload = () => {
-          const c = document.createElement("canvas");
-          const s = Math.min(1, 200 / Math.max(im.width, im.height));
-          c.width = Math.max(1, Math.round(im.width * s));
-          c.height = Math.max(1, Math.round(im.height * s));
-          c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-          const durl = c.toDataURL("image/jpeg", 0.72);
-          const b64 = durl.split(",")[1];
-          if (b64) api("/api/thumb-put", { method: "POST", body: JSON.stringify({ msg_id: msgId, data_b64: b64 }) }).catch(() => {});
-        };
-        im.src = url;
-      } catch (_) {}
+      });
+    }
+
+    function updateCounts() {
+      const mCnt = allMsgs.filter(m => ["image","sticker","video","video_note","ptv"].includes(m.media_kind || "")).length;
+      const fCnt = allMsgs.filter(m => m.media_kind && !["image","sticker","video","video_note","ptv"].includes(m.media_kind)).length;
+      let lCnt = 0;
+      for (const m of allMsgs) lCnt += ((m.body_text || "").match(/https?:\/\/\S+/g) || []).length;
+      card.querySelector("#smTabMedia").textContent = `Media (${mCnt})`;
+      card.querySelector("#smTabFiles").textContent = `File (${fCnt})`;
+      card.querySelector("#smTabLinks").textContent = `Tautan (${lCnt})`;
     }
 
     function draw() {
       if (observer) observer.disconnect();
+      controllers.forEach(c => { try { c.abort(); } catch (_) {} });
+      controllers.clear();
+      pendingQueue.length = 0;
+      inflight.clear();
+
       const ql = q.toLowerCase();
       if (tab === "media") {
         const list = allMsgs.filter(m => ["image","sticker","video","video_note","ptv"].includes(m.media_kind || "") && (!ql || (m.media_file_name || "").toLowerCase().includes(ql) || (m.body_text || "").toLowerCase().includes(ql)));
-        if (!list.length) { body.innerHTML = `<div class="empty">Belum ada foto atau video.</div>`; return; }
-        body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${list.map((m, i) => `<div class="sm-tile" data-mid="${esc(m.id)}" data-kind="${esc(m.media_kind)}" data-idx="${i}" style="position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--surface);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted)">${m.media_kind === "video" || m.media_kind === "ptv" ? "▶" : "…"}</div>`).join("")}</div>`;
+        if (!list.length) { body.innerHTML = `<div class="empty">Belum ada foto atau video di percakapan ini.</div>`; return; }
+        body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:7px">${list.map((m, i) => `<div class="sm-tile" data-mid="${esc(m.id)}" data-kind="${esc(m.media_kind)}" data-idx="${i}" style="position:relative;aspect-ratio:1;border-radius:9px;overflow:hidden;background:var(--surface);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted)">${(m.media_kind === "video" || m.media_kind === "ptv" || m.media_kind === "video_note") ? "▶" : "…"}</div>`).join("")}</div>`;
         observer = new IntersectionObserver(entries => {
           for (const ent of entries) {
-            if (ent.isIntersecting) loadGalleryThumb(ent.target);
-            else {
-              const id = ent.target.getAttribute("data-mid");
+            const id = ent.target.getAttribute("data-mid");
+            if (ent.isIntersecting) {
+              loadGalleryThumb(ent.target);
+            } else {
+              const ac = controllers.get(id);
+              if (ac) { try { ac.abort(); } catch (_) {} controllers.delete(id); inflight.delete(id); }
               const u = gCache.get(id);
-              if (u && typeof u === "string" && u.startsWith("blob:")) { URL.revokeObjectURL(u); gCache.delete(id); ent.target.innerHTML = ""; }
+              if (u && typeof u === "string" && u.startsWith("blob:")) {
+                URL.revokeObjectURL(u);
+                gCache.delete(id);
+                ent.target.innerHTML = "";
+              }
             }
           }
-        }, { root: body, rootMargin: "80px" });
+        }, { root: body, rootMargin: "120px" });
         body.querySelectorAll(".sm-tile").forEach(tile => {
           observer.observe(tile);
           tile.onclick = async () => {
             const m = list[Number(tile.getAttribute("data-idx"))];
-            const r = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(m.id), { headers: { "X-Kilat-Token": TOKEN } });
-            if (!r.ok) { toast("Media tidak tersedia"); return; }
-            const ct = r.headers.get("content-type") || "";
-            const url = URL.createObjectURL(await r.blob());
-            if (ct.startsWith("image/")) openLightbox(url);
-            else { const a = document.createElement("a"); a.href = url; a.download = m.media_file_name || "kilat-media"; a.click(); }
+            toast("Membuka media...");
+            try {
+              const r = await fetch("/api/media?jid=" + encodeURIComponent(jid) + "&msg=" + encodeURIComponent(m.id), { headers: { "X-Kilat-Token": TOKEN } });
+              if (!r.ok) { toast("Media tidak tersedia"); return; }
+              const ct = r.headers.get("content-type") || "";
+              const url = URL.createObjectURL(await r.blob());
+              if (ct.startsWith("image/")) openLightbox(url);
+              else if (ct.startsWith("video/")) openVideoLightbox(url);
+              else { const a = document.createElement("a"); a.href = url; a.download = m.media_file_name || "kilat-media"; a.click(); }
+            } catch (_) { toast("Gagal membuka media"); }
           };
         });
       } else if (tab === "files") {
@@ -1753,8 +1847,9 @@ async function openSharedMediaGallery(jid, title) {
 
     try { allMsgs = await api("/api/shared-media?jid=" + encodeURIComponent(jid)); }
     catch (e) { body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    updateCounts();
     draw();
-  });
+  }, { wide: true });
 }
 
 async function openToolsModal() {
@@ -1866,10 +1961,32 @@ async function exportVaultTxt(items) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
 
+function closeLightbox() {
+  const lb = document.getElementById("lightbox");
+  const vid = document.getElementById("lightboxVid");
+  if (vid) { try { vid.pause(); } catch (_) {} vid.src = ""; vid.style.display = "none"; }
+  const img = document.getElementById("lightboxImg");
+  if (img) { img.src = ""; img.style.display = "none"; }
+  lb.style.display = "none";
+}
+
 function openLightbox(url) {
   const lb = document.getElementById("lightbox");
-  document.getElementById("lightboxImg").src = url;
+  const vid = document.getElementById("lightboxVid");
+  if (vid) { try { vid.pause(); } catch (_) {} vid.style.display = "none"; }
+  const img = document.getElementById("lightboxImg");
+  img.src = url; img.style.display = "block";
   lb.style.display = "flex";
+}
+
+function openVideoLightbox(url) {
+  const lb = document.getElementById("lightbox");
+  const img = document.getElementById("lightboxImg");
+  if (img) img.style.display = "none";
+  const vid = document.getElementById("lightboxVid");
+  vid.src = url; vid.style.display = "block";
+  lb.style.display = "flex";
+  vid.play().catch(() => {});
 }
 
 async function fetchMediaPreview(jid, msgId) {
