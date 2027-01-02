@@ -80,6 +80,11 @@ struct ConversationDetailView: View {
                     }
 
                     messageTimeline(for: chat)
+                        .background {
+                            if let tint = vm.theme(for: chat.jid).timelineTint(for: colorScheme) {
+                                tint.ignoresSafeArea()
+                            }
+                        }
 
                     Divider()
                     composerContainer(for: chat)
@@ -246,6 +251,12 @@ struct ConversationDetailView: View {
                     vm.openSharedMediaGallery(for: chat)
                 } label: {
                     Label("Media, File & Tautan", systemImage: "photo.on.rectangle.angled")
+                }
+
+                Button {
+                    vm.openChatThemePicker(for: chat)
+                } label: {
+                    Label("Tema Bubble Chat...", systemImage: "paintpalette")
                 }
 
                 Divider()
@@ -419,6 +430,7 @@ struct ConversationDetailView: View {
                         MessageBubbleView(
                             message: msg,
                             isGroupChat: chat.isGroup,
+                            theme: vm.theme(for: chat.jid),
                             thumbnail: vm.imageThumbnails[msg.id],
                             transcript: vm.vnTranscripts[msg.id],
                             isTranscribing: vm.transcribingMessageIds.contains(msg.id),
@@ -857,6 +869,7 @@ struct ConversationDetailView: View {
 private struct MessageBubbleView: View {
     let message: WaMessage
     let isGroupChat: Bool
+    let theme: ChatBubbleTheme
     let thumbnail: NSImage?
     let transcript: String?
     let isTranscribing: Bool
@@ -957,7 +970,7 @@ private struct MessageBubbleView: View {
                             Text(message.bodyText)
                                 .font(.system(size: 13.5))
                                 .lineSpacing(2)
-                                .foregroundStyle(message.isFromMe ? Color.white : Color.primary)
+                                .foregroundStyle(message.isFromMe ? theme.outgoingTextColor(for: colorScheme) : Color.primary)
                                 .textSelection(.enabled)
                         }
                     }
@@ -1008,7 +1021,7 @@ private struct MessageBubbleView: View {
                     .foregroundStyle(
                         isBorderlessMedia
                             ? Color.secondary
-                            : (message.isFromMe ? Color.white.opacity(0.78) : Color.secondary)
+                            : (message.isFromMe ? theme.outgoingSecondaryTextColor(for: colorScheme) : Color.secondary)
                     )
                     .padding(.horizontal, isBorderlessMedia ? 6 : 0)
                     .padding(.vertical, isBorderlessMedia ? 2 : 0)
@@ -1021,18 +1034,26 @@ private struct MessageBubbleView: View {
                 }
                 .padding(.horizontal, isBorderlessMedia ? 0 : 13)
                 .padding(.vertical, isBorderlessMedia ? 0 : 9)
-                .background(
-                    isBorderlessMedia
-                        ? Color.clear
-                        : (message.isFromMe
-                            ? KilatTheme.outgoingBubbleColor(for: colorScheme)
-                            : KilatTheme.incomingBubbleColor(for: colorScheme)),
-                    in: RoundedRectangle(cornerRadius: KilatTheme.Radius.bubble, style: .continuous)
-                )
+                .background {
+                    if !isBorderlessMedia {
+                        if message.isFromMe {
+                            RoundedRectangle(cornerRadius: KilatTheme.Radius.bubble, style: .continuous)
+                                .fill(theme.outgoingGradient(for: colorScheme))
+                        } else {
+                            RoundedRectangle(cornerRadius: KilatTheme.Radius.bubble, style: .continuous)
+                                .fill(theme.incomingColor(for: colorScheme))
+                        }
+                    }
+                }
                 .overlay {
-                    if !isBorderlessMedia && !message.isFromMe {
+                    if !isBorderlessMedia {
                         RoundedRectangle(cornerRadius: KilatTheme.Radius.bubble, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05), lineWidth: 0.75)
+                            .strokeBorder(
+                                message.isFromMe
+                                    ? theme.outgoingBorderColor(for: colorScheme)
+                                    : theme.incomingBorderColor(for: colorScheme),
+                                lineWidth: (theme == .doomsday || theme == .cyber) && message.isFromMe ? 1.0 : 0.75
+                            )
                     }
                 }
                 .frame(maxWidth: KilatTheme.Layout.maxBubbleWidth, alignment: message.isFromMe ? .trailing : .leading)

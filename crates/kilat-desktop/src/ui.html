@@ -264,6 +264,43 @@
   .unread-sep span { font-size: 11px; font-weight: 600; color: var(--accent); background: rgba(10,132,255,.12); padding: 3px 10px; border-radius: 999px; }
   #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.86); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 500; padding: 24px; cursor: zoom-out; }
   #lightbox img, #lightbox video { max-width: 92vw; max-height: 90vh; border-radius: 12px; animation: popIn .16s cubic-bezier(.22,1,.36,1); }
+
+  /* Per-Chat Bubble Themes (100% GPU gradient, 0 KB assets, 0% idle CPU) */
+  #mainArea[data-chat-theme="doomsday"] #timeline { background: radial-gradient(circle at 88% 12%, rgba(185,28,28,.13), transparent 52%), radial-gradient(circle at 12% 88%, rgba(154,52,18,.11), transparent 52%); }
+  #mainArea[data-chat-theme="doomsday"] .row.me .bubble:not(.borderless) { background: linear-gradient(135deg, #c21f1f 0%, #7c2d12 100%); border-color: rgba(255,92,51,.55); box-shadow: 0 2px 10px rgba(220,38,38,.24); }
+  #mainArea[data-chat-theme="doomsday"] .row:not(.me) .bubble:not(.borderless) { background: #261b1c; border-color: rgba(249,115,22,.22); }
+  body.light #mainArea[data-chat-theme="doomsday"] .row:not(.me) .bubble:not(.borderless) { background: #f5ebe9; border-color: rgba(220,38,38,.16); }
+
+  #mainArea[data-chat-theme="cyber"] #timeline { background: radial-gradient(circle at 15% 15%, rgba(2,132,199,.12), transparent 52%), radial-gradient(circle at 85% 85%, rgba(79,70,229,.12), transparent 52%); }
+  #mainArea[data-chat-theme="cyber"] .row.me .bubble:not(.borderless) { background: linear-gradient(135deg, #0284c7 0%, #4f46e5 100%); border-color: rgba(56,189,248,.52); box-shadow: 0 2px 10px rgba(56,189,248,.22); }
+  #mainArea[data-chat-theme="cyber"] .row:not(.me) .bubble:not(.borderless) { background: #1a2130; border-color: rgba(56,189,248,.22); }
+  body.light #mainArea[data-chat-theme="cyber"] .row:not(.me) .bubble:not(.borderless) { background: #eaf2fa; border-color: rgba(2,132,199,.18); }
+
+  #mainArea[data-chat-theme="rose"] #timeline { background: radial-gradient(circle at 85% 15%, rgba(219,39,119,.11), transparent 52%), radial-gradient(circle at 15% 85%, rgba(126,34,206,.10), transparent 52%); }
+  #mainArea[data-chat-theme="rose"] .row.me .bubble:not(.borderless) { background: linear-gradient(135deg, #db2777 0%, #7e22ce 100%); border-color: rgba(244,114,182,.45); box-shadow: 0 2px 10px rgba(219,39,119,.22); }
+  #mainArea[data-chat-theme="rose"] .row:not(.me) .bubble:not(.borderless) { background: #291e29; border-color: rgba(244,114,182,.22); }
+  body.light #mainArea[data-chat-theme="rose"] .row:not(.me) .bubble:not(.borderless) { background: #f9eef4; border-color: rgba(219,39,119,.16); }
+
+  #mainArea[data-chat-theme="aurora"] #timeline { background: radial-gradient(circle at 15% 15%, rgba(16,185,129,.11), transparent 52%), radial-gradient(circle at 85% 85%, rgba(15,118,110,.10), transparent 52%); }
+  #mainArea[data-chat-theme="aurora"] .row.me .bubble:not(.borderless) { background: linear-gradient(135deg, #059669 0%, #0f766e 100%); border-color: rgba(52,211,153,.45); box-shadow: 0 2px 10px rgba(16,185,129,.22); }
+  #mainArea[data-chat-theme="aurora"] .row:not(.me) .bubble:not(.borderless) { background: #1a2826; border-color: rgba(52,211,153,.22); }
+  body.light #mainArea[data-chat-theme="aurora"] .row:not(.me) .bubble:not(.borderless) { background: #e8f5f1; border-color: rgba(5,150,105,.16); }
+
+  #mainArea[data-chat-theme="mono"] .row.me .bubble:not(.borderless) { background: linear-gradient(180deg, #f4f4f5 0%, #e4e4e7 100%); color: #111214; border-color: rgba(255,255,255,.30); box-shadow: 0 2px 8px rgba(0,0,0,.22); }
+  #mainArea[data-chat-theme="mono"] .row.me .bubble:not(.borderless) .ts { color: rgba(17,18,20,.65); }
+  #mainArea[data-chat-theme="mono"] .row:not(.me) .bubble:not(.borderless) { background: #27272a; border-color: rgba(255,255,255,.10); }
+  body.light #mainArea[data-chat-theme="mono"] .row.me .bubble:not(.borderless) { background: linear-gradient(180deg, #1f1f23 0%, #111114 100%); color: #fff; border-color: rgba(0,0,0,.20); }
+  body.light #mainArea[data-chat-theme="mono"] .row.me .bubble:not(.borderless) .ts { color: rgba(255,255,255,.75); }
+  body.light #mainArea[data-chat-theme="mono"] .row:not(.me) .bubble:not(.borderless) { background: #ededf0; border-color: rgba(0,0,0,.08); }
+
+  .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+  .theme-card { padding: 9px; border-radius: 12px; border: 1.5px solid var(--divider); background: var(--surface); cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 7px; transition: border-color .14s, transform .14s cubic-bezier(.22,1,.36,1), background .14s; }
+  .theme-card:hover { background: var(--surface-hover); transform: translateY(-1px); }
+  .theme-card.active { border-color: var(--accent); background: var(--accent-soft); }
+  .theme-prev { padding: 8px; border-radius: 8px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; }
+  .theme-mb { font-size: 10px; padding: 3px 8px; border-radius: 8px; width: fit-content; max-width: 85%; }
+  .theme-mb.out { margin-left: auto; font-weight: 500; }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   }
@@ -492,6 +529,72 @@ let currentMessages = [];
 let unlockedChats = new Set();
 let ghostModeActive = false;
 let contactTitles = JSON.parse(localStorage.getItem("kilat_titles") || "{}");
+let chatThemes = JSON.parse(localStorage.getItem("kilat_chat_themes_v1") || "{}");
+const lastSyncedThemeMsgByChat = {};
+const CHAT_THEMES = [
+  { id: "classic", name: "Kilat Classic", sub: "Biru Apple HIG bersih", outBg: "linear-gradient(135deg,#1f74e6,#1662c9)", outColor: "#fff", inBg: "#2c2e33", bg: "" },
+  { id: "doomsday", name: "Doomsday", sub: "Bara crimson & obsidian", outBg: "linear-gradient(135deg,#c21f1f,#7c2d12)", outColor: "#fff", inBg: "#261b1c", bg: "radial-gradient(circle at 85% 15%,rgba(185,28,28,.22),transparent 65%)" },
+  { id: "cyber", name: "Cyber Neon", sub: "Neon cyan & deep indigo", outBg: "linear-gradient(135deg,#0284c7,#4f46e5)", outColor: "#fff", inBg: "#1a2130", bg: "radial-gradient(circle at 15% 15%,rgba(2,132,199,.22),transparent 65%)" },
+  { id: "rose", name: "Midnight Rose", sub: "Velvet rose & plum hangat", outBg: "linear-gradient(135deg,#db2777,#7e22ce)", outColor: "#fff", inBg: "#291e29", bg: "radial-gradient(circle at 85% 15%,rgba(219,39,119,.20),transparent 65%)" },
+  { id: "aurora", name: "Aurora Glass", sub: "Emerald & teal transparan", outBg: "linear-gradient(135deg,#059669,#0f766e)", outColor: "#fff", inBg: "#1a2826", bg: "radial-gradient(circle at 15% 15%,rgba(16,185,129,.20),transparent 65%)" },
+  { id: "mono", name: "Monochrome Ink", sub: "Minimalis kontras tinggi", outBg: "linear-gradient(180deg,#f4f4f5,#e4e4e7)", outColor: "#111214", inBg: "#27272a", bg: "" }
+];
+function getChatThemeId(jid) {
+  const id = chatThemes[jid] || "classic";
+  return CHAT_THEMES.some(t => t.id === id) ? id : "classic";
+}
+function applyActiveChatTheme() {
+  const main = document.getElementById("mainArea");
+  if (!main) return;
+  const id = activeJid ? getChatThemeId(activeJid) : "classic";
+  if (id === "classic") main.removeAttribute("data-chat-theme");
+  else main.setAttribute("data-chat-theme", id);
+}
+function openChatThemeModal() {
+  if (!activeJid) return;
+  let picked = getChatThemeId(activeJid);
+  const renderCards = () => CHAT_THEMES.map(t => `<button class="theme-card ${picked === t.id ? "active" : ""}" data-tid="${t.id}">
+    <div class="theme-prev" style="${t.bg ? "background:" + t.bg + ",var(--bg)" : ""}">
+      <div class="theme-mb" style="background:${t.inBg};color:#f1f2f5">Halo!</div>
+      <div class="theme-mb out" style="background:${t.outBg};color:${t.outColor}">Keren nih 🔥</div>
+    </div>
+    <div style="font-size:12px;font-weight:600;color:var(--text)">${esc(t.name)}</div>
+    <div style="font-size:10.5px;color:var(--muted)">${esc(t.sub)}</div>
+  </button>`).join("");
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center">
+      <div><h3 style="margin:0;font-size:15px">Tema Bubble Chat</h3><div class="hint">Untuk ${esc(activeTitle)} · 100% GPU gradient</div></div>
+      <button class="link-btn" onclick="closeModal()">Tutup</button>
+    </div>
+    <div class="theme-grid" id="themeGrid">${renderCards()}</div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0 12px;cursor:pointer">
+      <input type="checkbox" id="themeSyncChk" checked /> Sinkronkan ke lawan bicara (sesama Kilat)
+    </label>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="secondary" onclick="closeModal()">Batal</button>
+      <button class="primary" id="themeApplyBtn">Terapkan Tema</button>
+    </div>`, card => {
+    const bind = () => card.querySelectorAll("[data-tid]").forEach(b => b.onclick = () => {
+      picked = b.getAttribute("data-tid");
+      card.querySelectorAll("[data-tid]").forEach(x => x.classList.toggle("active", x.getAttribute("data-tid") === picked));
+    });
+    bind();
+    card.querySelector("#themeApplyBtn").onclick = async () => {
+      const sync = !!card.querySelector("#themeSyncChk")?.checked;
+      chatThemes[activeJid] = picked;
+      localStorage.setItem("kilat_chat_themes_v1", JSON.stringify(chatThemes));
+      applyActiveChatTheme();
+      closeModal();
+      const tObj = CHAT_THEMES.find(t => t.id === picked) || CHAT_THEMES[0];
+      toast(sync ? `Tema "${tObj.name}" diterapkan & disinkronkan` : `Tema "${tObj.name}" diterapkan`);
+      if (sync) {
+        try {
+          await api("/api/send", { method: "POST", body: JSON.stringify({ jid: activeJid, body: `[KILAT:THEME|${picked}]` }) });
+          await loadMessages(false);
+        } catch (_) {}
+      }
+    };
+  });
+}
 let snippets = JSON.parse(localStorage.getItem("kilat_snippets") || "null") || DEFAULT_SNIPPETS;
 let compressImages = localStorage.getItem("kilat_compress_img") === "1";
 let notifEnabled = localStorage.getItem("kilat_notif") !== "0";
@@ -604,6 +707,10 @@ function friendly(raw) {
   if (p[0] === "BUCKET") return p[1] === "ADD" ? "Bucket List: " + (p[3] || "") : "Bucket List diperbarui";
   if (p[0] === "PING") return "Thinking of you";
   if (p[0] === "SNAP_REQ") return "Permintaan Live Snap";
+  if (p[0] === "THEME") {
+    const t = CHAT_THEMES.find(x => x.id === p[1]);
+    return "Tema chat: " + (t ? t.name : (p[1] || "Baru"));
+  }
   return "Kilat Sync";
 }
 
@@ -1427,6 +1534,7 @@ async function selectChat(jid, title, isGroup) {
     const cur = chats.find(c => c.jid === jid) || {};
     showMenu(r.right - 215, r.bottom + 6, [
       { label: "Cari di Chat (Ctrl+F)", onClick: () => toggleInChatSearch(true) },
+      { label: "Tema Bubble Chat...", onClick: openChatThemeModal },
       { label: "Rangkum Hari Ini (Offline)", onClick: openOfflineDigest },
       { label: "Media, File & Tautan", onClick: () => openSharedMediaGallery(jid, title) },
       "---",
@@ -1494,6 +1602,7 @@ async function selectChat(jid, title, isGroup) {
   document.getElementById("inChatSearchInput").oninput = e => { inChatFilter = e.target.value.trim().toLowerCase(); renderTimeline(true); };
 
   setInspectorVisible(inspectorOpen);
+  applyActiveChatTheme();
   await loadMessages(true);
   await loadInspector(jid, title);
 }
@@ -2481,6 +2590,10 @@ function renderKilatTogetherCard(raw, isFromMe, timeText) {
       <div style="flex:1;min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(titleTxt)}</div><div class="hint">${esc(subTxt)}</div></div>
     </div>`;
   }
+  if (kind === "THEME") {
+    const t = CHAT_THEMES.find(x => x.id === p[1]) || CHAT_THEMES[0];
+    return `<div class="kt-pill" style="background:var(--surface);border-color:var(--divider)"><span style="width:10px;height:10px;border-radius:50%;background:${t.outBg};display:inline-block"></span><strong>Tema: ${esc(t.name)}</strong><span class="hint">${timeText}</span></div>`;
+  }
   return `<div class="kt-pill kt-purple"><strong>${esc(friendly(raw))}</strong><span class="hint">${timeText}</span></div>`;
 }
 
@@ -2619,6 +2732,22 @@ function renderTimeline(forceScroll = false) {
     const b = (m.body_text || "").trim();
     if (b.startsWith("[KILAT:NOBAR|REACT|") && b.endsWith("]")) {
       applyRemoteNobarToken(m);
+      break;
+    }
+  }
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    const b = (m.body_text || "").trim();
+    if (b.startsWith("[KILAT:THEME|") && b.endsWith("]")) {
+      const tid = b.slice(13, -1).trim();
+      if (CHAT_THEMES.some(t => t.id === tid) && lastSyncedThemeMsgByChat[activeJid] !== m.id) {
+        lastSyncedThemeMsgByChat[activeJid] = m.id;
+        if (chatThemes[activeJid] !== tid) {
+          chatThemes[activeJid] = tid;
+          localStorage.setItem("kilat_chat_themes_v1", JSON.stringify(chatThemes));
+          applyActiveChatTheme();
+        }
+      }
       break;
     }
   }

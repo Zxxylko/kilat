@@ -104,6 +104,10 @@ enum KilatTogetherProtocol {
         "[KILAT:SNAP_REQ]"
     }
 
+    static func encodeTheme(_ theme: ChatBubbleTheme) -> String {
+        "[KILAT:THEME|\(theme.rawValue)]"
+    }
+
     static func encodeNobarLoad(videoId: String, title: String) -> String {
         let safeTitle = title.replacingOccurrences(of: "|", with: " ")
         return "[KILAT:NOBAR|LOAD|\(videoId)|\(safeTitle)]"
@@ -170,6 +174,9 @@ enum KilatTogetherProtocol {
             return "Thinking of you"
         case "SNAP_REQ":
             return "Permintaan Live Snap"
+        case "THEME":
+            let t = parts.count > 1 ? (ChatBubbleTheme(rawValue: parts[1])?.displayName ?? parts[1]) : "Tema baru"
+            return "Tema chat: \(t)"
         case "NOBAR":
             let act = parts.count > 1 ? parts[1] : ""
             if act == "LOAD" { return "Mode Nobar: Video baru" }
@@ -286,6 +293,14 @@ struct KilatTogetherCardView: View {
             } else {
                 cardPill(icon: "tv.fill", tint: .accentColor, title: "Mode Nobar", subtitle: timeText)
             }
+        case "THEME":
+            let theme = parts.count > 1 ? (ChatBubbleTheme(rawValue: parts[1]) ?? .classic) : .classic
+            cardPill(
+                icon: theme.sfSymbol,
+                tint: theme.accentSwatch,
+                title: "Tema chat: \(theme.displayName)",
+                subtitle: isFromMe ? "Anda mengubah tema" : "Tema disinkronkan"
+            )
         default:
             cardPill(icon: "bolt.fill", tint: .accentColor, title: "Kilat Sync", subtitle: nil)
         }

@@ -229,6 +229,11 @@ final class KilatViewModel: ObservableObject {
     @Published var converterStatusMessage: String?
     @Published var isConvertingFile: Bool = false
 
+    // Per-Chat Bubble Themes (classic, doomsday, cyber, rose, aurora, mono)
+    @Published var chatThemesByJid: [String: String] = (UserDefaults.standard.dictionary(forKey: "kilat.chatThemes.v1") as? [String: String]) ?? [:]
+    private var lastSyncedThemeMsgIdByChat: [String: String] = [:]
+    private var activeThemePickerSheet: NSWindow?
+
     @Published var isOcrSearchSheetPresented: Bool = false
     @Published var ocrSearchQuery: String = ""
     @Published var ocrSearchResults: [OcrIndexEntry] = []
@@ -2369,6 +2374,16 @@ final class KilatViewModel: ObservableObject {
                 if !msg.isFromMe, msg.id == messages.last?.id {
                     gentlePingBannerText = "Ping lembut dari \(msg.senderName.isEmpty ? "Pasangan" : msg.senderName)"
                 }
+            case "THEME":
+                if parts.count >= 2, let parsed = ChatBubbleTheme(rawValue: parts[1]) {
+                    if lastSyncedThemeMsgIdByChat[chatJid] != msg.id {
+                        lastSyncedThemeMsgIdByChat[chatJid] = msg.id
+                        if chatThemesByJid[chatJid] != parsed.rawValue {
+                            chatThemesByJid[chatJid] = parsed.rawValue
+                            UserDefaults.standard.set(chatThemesByJid, forKey: "kilat.chatThemes.v1")
+                        }
+                    }
+                }
             default:
                 break
             }
@@ -2616,6 +2631,53 @@ final class KilatViewModel: ObservableObject {
             callManager.stopVideo()
             try? await actor.setWhatsappCallVideoEnabled(false)
         }
+    }
+
+    func theme(for jid: String) -> ChatBubbleTheme {
+        ChatBubbleTheme(rawValue: chatThemesByJid[jid] ?? "") ?? .classic
+    }
+
+    func applyChatTheme(_ theme: ChatBubbleTheme, for chatJid: String, syncToPeer: Bool) {
+        chatThemesByJid[chatJid] = theme.rawValue
+        UserDefaults.standard.set(chatThemesByJid, forKey: "kilat.chatThemes.v1")
+        infoToast = syncToPeer
+            ? "Tema \"\(theme.displayName)\" diterapkan & disinkronkan."
+            : "Tema \"\(theme.displayName)\" diterapkan di perangkat ini."
+        if syncToPeer, let actor = backend {
+            Task {
+                _ = try? await actor.sendWhatsappText(
+                    chatOrPhone: chatJid,
+                    bodyText: KilatTogetherProtocol.encodeTheme(theme)
+                )
+            }
+        }
+    }
+
+    func openChatThemePicker(for chat: WaChat) {
+        guard let hostWin = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }) else {
+            return
+        }
+        if let existing = activeThemePickerSheet {
+            hostWin.endSheet(existing)
+            activeThemePickerSheet = nil
+        }
+        let closeSheet: () -> Void = { [weak self, weak hostWin] in
+            if let hw = hostWin, let sw = self?.activeThemePickerSheet {
+                hw.endSheet(sw)
+            }
+            self?.activeThemePickerSheet = nil
+        }
+        let sheetWin = ChatThemePickerSheetView.makeWindow(
+            chatTitle: chat.title,
+            initial: theme(for: chat.jid),
+            onApply: { [weak self] theme, sync in
+                self?.applyChatTheme(theme, for: chat.jid, syncToPeer: sync)
+                closeSheet()
+            },
+            onCancel: closeSheet
+        )
+        activeThemePickerSheet = sheetWin
+        hostWin.beginSheet(sheetWin, completionHandler: nil)
     }
 
     private func notifyIncomingMessages(count: Int) {
