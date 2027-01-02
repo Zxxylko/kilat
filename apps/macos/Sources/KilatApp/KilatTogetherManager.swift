@@ -104,6 +104,51 @@ enum KilatTogetherProtocol {
         "[KILAT:SNAP_REQ]"
     }
 
+    static func encodeNobarLoad(videoId: String, title: String) -> String {
+        let safeTitle = title.replacingOccurrences(of: "|", with: " ")
+        return "[KILAT:NOBAR|LOAD|\(videoId)|\(safeTitle)]"
+    }
+
+    static func encodeNobarPlay(seconds: Int) -> String {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return "[KILAT:NOBAR|PLAY|\(max(0, seconds))|\(nowMs)]"
+    }
+
+    static func encodeNobarPause(seconds: Int) -> String {
+        "[KILAT:NOBAR|PAUSE|\(max(0, seconds))]"
+    }
+
+    static func encodeNobarSeek(seconds: Int) -> String {
+        "[KILAT:NOBAR|SEEK|\(max(0, seconds))]"
+    }
+
+    static func extractYouTubeId(from raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        let idChars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+        if s.count == 11, s.unicodeScalars.allSatisfy({ idChars.contains($0) }) {
+            return s
+        }
+        guard let url = URL(string: s.contains("://") ? s : "https://\(s)"),
+              let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let host = (comps.host ?? "").lowercased()
+        if host.contains("youtu.be") {
+            let candidate = comps.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).split(separator: "/").first.map(String.init) ?? ""
+            return candidate.count == 11 ? candidate : nil
+        }
+        if let v = comps.queryItems?.first(where: { $0.name == "v" })?.value, v.count == 11 {
+            return v
+        }
+        let segs = comps.path.split(separator: "/").map(String.init)
+        if let idx = segs.firstIndex(where: { $0 == "shorts" || $0 == "embed" || $0 == "live" }), idx + 1 < segs.count {
+            let candidate = segs[idx + 1]
+            return candidate.count == 11 ? candidate : nil
+        }
+        return nil
+    }
+
     static func isProtocolMessage(_ body: String) -> Bool {
         let t = body.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.hasPrefix("[KILAT:") && t.hasSuffix("]")
@@ -125,6 +170,13 @@ enum KilatTogetherProtocol {
             return "Thinking of you"
         case "SNAP_REQ":
             return "Permintaan Live Snap"
+        case "NOBAR":
+            let act = parts.count > 1 ? parts[1] : ""
+            if act == "LOAD" { return "Mode Nobar: Video baru" }
+            if act == "PLAY" { return "Mode Nobar: Putar bareng" }
+            if act == "PAUSE" { return "Mode Nobar: Dijeda" }
+            if act == "SEEK" { return "Mode Nobar: Sinkron posisi" }
+            return "Mode Nobar"
         default:
             return "Kilat Sync"
         }
@@ -138,6 +190,7 @@ struct KilatTogetherCardView: View {
     let isFromMe: Bool
     let timeText: String
     let onTapSnapAccept: () -> Void
+    var onTapNobarJoin: ((String?) -> Void)? = nil
 
     private var parsedParts: [String] {
         let trimmed = rawBody.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -216,6 +269,40 @@ struct KilatTogetherCardView: View {
             .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.pink.opacity(0.10)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.pink.opacity(0.28), lineWidth: 0.75))
+        case "NOBAR":
+            let act = parts.count > 1 ? parts[1] : ""
+            let vidId = (act == "LOAD" && parts.count > 2) ? parts[2] : nil
+            let titleTxt = act == "LOAD" ? (parts.count > 3 && !parts[3].isEmpty ? parts[3] : "Nonton Bareng YouTube")
+                : (act == "PLAY" ? "Putar bareng" : (act == "PAUSE" ? "Dijeda bersama" : "Sinkronisasi Nobar"))
+            let subTxt = act == "LOAD" ? "Klik Gabung untuk membuka jendela Nobar"
+                : (parts.count > 2 ? "Posisi \(NobarManager.fmt(Int(parts[2]) ?? 0)) · \(timeText)" : timeText)
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.16))
+                        .frame(width: 30, height: 30)
+                    Image(systemName: "tv.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.accentColor)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(titleTxt)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                    Text(subTxt)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Gabung") {
+                    onTapNobarJoin?(vidId)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.75))
         default:
             cardPill(icon: "bolt.fill", tint: .accentColor, title: "Kilat Sync", subtitle: nil)
         }

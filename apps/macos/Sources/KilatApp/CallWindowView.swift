@@ -460,6 +460,7 @@ struct ActiveCallBarView: View {
     let trust: CallerTrustReport?
     let onToggleMute: () -> Void
     let onToggleVideo: () -> Void
+    let onOpenNobar: () -> Void
     let onPingCircle: () -> Void
     let onHangup: () -> Void
 
@@ -512,6 +513,13 @@ struct ActiveCallBarView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help("Aktifkan / Matikan Video")
+
+                Button(action: onOpenNobar) {
+                    Image(systemName: "tv.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Buka Mode Nobar (Nonton Bareng)")
 
                 Button(action: onHangup) {
                     Image(systemName: "phone.down.fill")
@@ -605,6 +613,7 @@ final class FloatingCallWindowController: NSObject, NSWindowDelegate {
             trust: vm.incomingCallTrust,
             onToggleMute: { Task { await vm.toggleCallMute() } },
             onToggleVideo: { Task { await vm.toggleCallVideo() } },
+            onOpenNobar: { vm.openNobar() },
             onPingCircle: { vm.openPingCircleSheet() },
             onHangup: { Task { await vm.hangupActiveCall() } }
         )

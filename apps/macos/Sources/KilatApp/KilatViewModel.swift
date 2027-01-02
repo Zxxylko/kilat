@@ -53,6 +53,7 @@ final class KilatViewModel: ObservableObject {
     @Published private(set) var typingByChat: [String: String] = [:]
     @Published var dismissedCallId: String?
     let callManager = CallManager()
+    let nobarManager = NobarManager()
 
     // Unique Features & Local API / Webhook Settings
     @Published var isSettingsSheetPresented: Bool = false
@@ -2295,6 +2296,34 @@ final class KilatViewModel: ObservableObject {
             togetherDataByChat[chatJid] = d
             KilatTogetherStore.save(togetherDataByChat)
         }
+        if let lastNobar = messages.last(where: { $0.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[KILAT:NOBAR|") }) {
+            let b = lastNobar.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let inner = String(b.dropFirst(7).dropLast(1))
+            let parts = inner.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            let peerTitle = chats.first(where: { $0.jid == chatJid })?.title ?? lastNobar.senderName
+            nobarManager.applyRemoteMessage(
+                msgId: lastNobar.id,
+                chatJid: chatJid,
+                peerName: peerTitle,
+                parts: parts,
+                isFromMe: lastNobar.isFromMe
+            )
+        }
+    }
+
+    func openNobar(for chat: WaChat? = nil, initialVideoId: String? = nil) {
+        guard let target = chat ?? selectedChat else { return }
+        nobarManager.onSendToken = { [weak self] jid, token in
+            Task { @MainActor [weak self] in
+                await self?.sendRawProtocolToken(chatJid: jid, token: token)
+            }
+        }
+        nobarManager.open(chatJid: target.jid, peerName: target.title, initialVideoId: initialVideoId)
+    }
+
+    private func sendRawProtocolToken(chatJid: String, token: String) async {
+        guard let actor = backend, !isAppLocked else { return }
+        _ = try? await actor.sendWhatsappText(chatOrPhone: chatJid, bodyText: token)
     }
 
     func rejectAndFlagIncomingCall() async {
