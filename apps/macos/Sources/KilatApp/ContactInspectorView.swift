@@ -390,6 +390,18 @@ struct SharedMediaThumbnailTile: View {
             } label: {
                 Label(isVideo ? "Putar Video" : "Lihat Ukuran Penuh", systemImage: isVideo ? "play.circle" : "arrow.up.left.and.arrow.down.right")
             }
+            if !isVideo {
+                Button {
+                    Task { await vm.copyImageToClipboard(for: msg) }
+                } label: {
+                    Label("Salin Gambar", systemImage: "doc.on.doc")
+                }
+            }
+            Button {
+                vm.openForwardPicker(for: msg)
+            } label: {
+                Label("Teruskan...", systemImage: "arrowshape.turn.up.right")
+            }
             Button {
                 Task { await vm.saveMediaToDisk(message: msg) }
             } label: {
@@ -766,6 +778,139 @@ final class SharedMediaSheetController {
             win.center()
             win.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func dismissIfPresented() {
+        guard let win = sheetWindow else { return }
+        if let parent = parentWindow, parent.sheets.contains(win) {
+            parent.endSheet(win)
+        } else {
+            win.orderOut(nil)
+        }
+        sheetWindow = nil
+        parentWindow = nil
+    }
+}
+
+/// Native AppKit `beginSheet` picker for forwarding messages & media to another chat.
+struct ForwardMessagePickerView: View {
+    @ObservedObject var vm: KilatViewModel
+    let message: WaMessage
+
+    private var filteredChats: [WaChat] {
+        let q = vm.forwardSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = vm.chats.filter { !$0.archived }
+        if q.isEmpty { return Array(base.prefix(40)) }
+        return base.filter { $0.title.lowercased().contains(q) || $0.jid.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("Teruskan Pesan", systemImage: "arrowshape.turn.up.right.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Button("Batal") {
+                    ForwardMessageSheetController.shared.dismissIfPresented()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                TextField("Cari kontak atau grup...", text: $vm.forwardSearchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+            .padding(12)
+
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    ForEach(filteredChats, id: \.jid) { chat in
+                        Button {
+                            Task { await vm.forwardMessage(message, to: chat) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Circle()
+                                    .fill(KilatTheme.avatarTint(for: chat.title))
+                                    .frame(width: 30, height: 30)
+                                    .overlay(
+                                        Text(KilatTheme.initials(from: chat.title))
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    )
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(chat.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(chat.isGroup ? "Grup" : "Kontak")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("Kirim")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+            }
+        }
+        .frame(width: 380, height: 440)
+    }
+}
+
+@MainActor
+final class ForwardMessageSheetController {
+    static let shared = ForwardMessageSheetController()
+    private var sheetWindow: NSWindow?
+    private weak var parentWindow: NSWindow?
+
+    func present(vm: KilatViewModel, message: WaMessage) {
+        dismissIfPresented()
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 440),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Teruskan Pesan"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: ForwardMessagePickerView(vm: vm, message: message))
+        win.setContentSize(NSSize(width: 380, height: 440))
+        sheetWindow = win
+
+        let hostWin = NSApp.keyWindow
+            ?? NSApp.mainWindow
+            ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
+        if let hostWin {
+            parentWindow = hostWin
+            hostWin.beginSheet(win) { [weak self] _ in
+                self?.sheetWindow = nil
+                self?.parentWindow = nil
+            }
+        } else {
+            win.center()
+            win.makeKeyAndOrderFront(nil)
         }
     }
 

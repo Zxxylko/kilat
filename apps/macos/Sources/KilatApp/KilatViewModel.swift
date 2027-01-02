@@ -106,6 +106,9 @@ final class KilatViewModel: ObservableObject {
     @Published private(set) var messages: [WaMessage] = []
     @Published private(set) var hasMoreOlderMessages: Bool = false
     @Published private(set) var isLoadingOlder: Bool = false
+    @Published var unreadDividerMessageId: String?
+    @Published var unreadDividerCount: Int = 0
+    @Published var forwardSearchQuery: String = ""
 
     // Search & Filtering
     @Published var sidebarFilter: SidebarFilter = .all
@@ -804,6 +807,7 @@ final class KilatViewModel: ObservableObject {
             requestLazyAvatar(for: jid)
         }
         do {
+            let prevUnread = markRead ? Int(chats.first(where: { $0.jid == jid })?.unreadCount ?? 0) : 0
             if markRead && !isAppLocked {
                 let marked = (try? await actor.markWhatsappChatRead(chatJid: jid)) ?? 0
                 guard !Task.isCancelled, self.selectedChatJid == jid else { return }
@@ -814,6 +818,16 @@ final class KilatViewModel: ObservableObject {
             let fetched = try await actor.listWhatsappMessages(chatJid: jid, limit: pageSize, beforeTs: nil)
             guard !Task.isCancelled, self.selectedChatJid == jid else { return }
             self.messages = fetched
+            if markRead {
+                if prevUnread > 0 {
+                    let incoming = fetched.filter { !$0.isFromMe }
+                    self.unreadDividerMessageId = incoming.suffix(prevUnread).first?.id
+                    self.unreadDividerCount = prevUnread
+                } else {
+                    self.unreadDividerMessageId = nil
+                    self.unreadDividerCount = 0
+                }
+            }
             self.hasMoreOlderMessages = fetched.count >= Int(pageSize)
             self.activeMemoryCard = await actor.getWhatsappMemoryCard(chatJid: jid)
             self.trustReportsByChat[jid] = await actor.evaluateCallerTrust(chatJid: jid)
@@ -970,6 +984,67 @@ final class KilatViewModel: ObservableObject {
         if !res.text.isEmpty, let msg = lightboxMessage {
             let title = chats.first(where: { $0.jid == msg.chatJid })?.title ?? msg.chatJid
             ocrIndex.record(chatJid: msg.chatJid, chatTitle: title, messageId: msg.id, text: res.text)
+        }
+    }
+
+    func copyImageToClipboard(for msg: WaMessage) async {
+        guard let actor = backend, !isAppLocked else { return }
+        do {
+            let data = try await actor.downloadWhatsappMedia(chatJid: msg.chatJid, messageId: msg.id)
+            let img: NSImage? = await Task.detached(priority: .userInitiated) {
+                NSImage(data: data) ?? SandboxedImageDecoder.decodeThumbnail(from: data, maxPixelSize: 2048)
+            }.value
+            guard let img else {
+                errorBanner = "Gambar tidak dapat disalin ke clipboard."
+                return
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([img])
+            infoToast = "Gambar disalin ke clipboard"
+        } catch let err as KilatError {
+            errorBanner = err.userFacingMessage
+        } catch {
+            errorBanner = "Gagal menyalin gambar: \(error.localizedDescription)"
+        }
+    }
+
+    func openForwardPicker(for msg: WaMessage) {
+        forwardSearchQuery = ""
+        ForwardMessageSheetController.shared.present(vm: self, message: msg)
+    }
+
+    func forwardMessage(_ msg: WaMessage, to target: WaChat) async {
+        guard let actor = backend, !isAppLocked else { return }
+        ForwardMessageSheetController.shared.dismissIfPresented()
+        do {
+            if msg.mediaKind != nil {
+                let data = try await actor.downloadWhatsappMedia(chatJid: msg.chatJid, messageId: msg.id)
+                let ext = msg.mediaKind == "image" ? "jpg" : (msg.mediaKind == "sticker" ? "webp" : ((msg.mediaKind == "video" || msg.mediaKind == "ptv") ? "mp4" : "bin"))
+                let fileName = msg.mediaFileName ?? "kilat-media.\(ext)"
+                let mime = msg.mediaMime ?? (msg.mediaKind == "image" ? "image/jpeg" : "application/octet-stream")
+                let cap = msg.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanCap = ["Foto", "📷 Foto", "Video", "🎬 Video", "Stiker", "🏷️ Stiker"].contains(cap) ? "" : cap
+                _ = try await actor.sendWhatsappMedia(
+                    chatOrPhone: target.jid,
+                    fileName: fileName,
+                    mimeType: mime,
+                    bytes: data,
+                    caption: cleanCap
+                )
+            } else {
+                let text = msg.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return }
+                _ = try await actor.sendWhatsappText(chatOrPhone: target.jid, bodyText: text)
+            }
+            infoToast = "Diteruskan ke \(target.title)"
+            await reloadChats()
+            if selectedChatJid == target.jid {
+                await loadSelectedChat(jid: target.jid, markRead: false)
+            }
+        } catch let err as KilatError {
+            errorBanner = err.userFacingMessage
+        } catch {
+            errorBanner = "Gagal meneruskan pesan: \(error.localizedDescription)"
         }
     }
 

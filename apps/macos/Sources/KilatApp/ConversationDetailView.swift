@@ -396,6 +396,20 @@ struct ConversationDetailView: View {
                             dateSeparator(currentBucket)
                         }
 
+                        if vm.unreadDividerMessageId == msg.id, vm.unreadDividerCount > 0 {
+                            HStack(spacing: 10) {
+                                Rectangle().fill(Color.accentColor.opacity(0.35)).frame(height: 1)
+                                Text("\(vm.unreadDividerCount) Pesan Belum Dibaca")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                                Rectangle().fill(Color.accentColor.opacity(0.35)).frame(height: 1)
+                            }
+                            .padding(.vertical, 6)
+                        }
+
                         MessageBubbleView(
                             message: msg,
                             isGroupChat: chat.isGroup,
@@ -437,6 +451,20 @@ struct ConversationDetailView: View {
 
                             if !KilatTogetherProtocol.isProtocolMessage(msg.bodyText)
                                 && msg.bodyText.trimmingCharacters(in: .whitespacesAndNewlines) != "[KILAT:SNAP_REQ]" {
+                                Button {
+                                    vm.openForwardPicker(for: msg)
+                                } label: {
+                                    Label("Teruskan Pesan...", systemImage: "arrowshape.turn.up.right")
+                                }
+
+                                if msg.mediaKind == "image" || msg.mediaKind == "sticker" {
+                                    Button {
+                                        Task { await vm.copyImageToClipboard(for: msg) }
+                                    } label: {
+                                        Label("Salin Gambar", systemImage: "photo.on.rectangle")
+                                    }
+                                }
+
                                 Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(msg.bodyText, forType: .string)

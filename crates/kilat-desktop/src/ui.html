@@ -249,6 +249,9 @@
   .typing-txt { color: var(--green) !important; font-weight: 500; }
   .drop-overlay { position: absolute; inset: 0; background: rgba(10,132,255,.16); border: 2px dashed var(--accent); display: none; align-items: center; justify-content: center; z-index: 120; font-size: 15px; font-weight: 600; color: #fff; pointer-events: none; }
   #lockOverlay { position: fixed; inset: 0; background: var(--bg); z-index: 600; display: none; align-items: center; justify-content: center; }
+  .unread-sep { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; }
+  .unread-sep::before, .unread-sep::after { content: ""; flex: 1; height: 1px; background: rgba(10,132,255,.35); }
+  .unread-sep span { font-size: 11px; font-weight: 600; color: var(--accent); background: rgba(10,132,255,.12); padding: 3px 10px; border-radius: 999px; }
   #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.86); display: none; align-items: center; justify-content: center; z-index: 500; padding: 24px; cursor: zoom-out; }
   #lightbox img { max-width: 92vw; max-height: 90vh; border-radius: 12px; }
   .kilat-card, .kilat-card *, .kt-card, .kt-card *, .kt-pill, .kt-pill * { user-select: none; -webkit-user-select: none; }
@@ -1306,11 +1309,16 @@ async function doChatAction(jid, action, value) {
   await refreshAll();
 }
 
+let unreadDividerCount = 0;
+let unreadDividerMsgId = null;
+
 async function selectChat(jid, title, isGroup) {
   activeJid = jid; activeTitle = title; activeIsGroup = !!isGroup; activeView = "chat";
   replyTarget = null; editTarget = null; inChatFilter = "";
-  renderChats();
   const chatObj = chats.find(c => c.jid === jid);
+  unreadDividerCount = (chatObj && chatObj.unread_count > 0) ? chatObj.unread_count : 0;
+  unreadDividerMsgId = null;
+  renderChats();
   const main = document.getElementById("mainArea");
   if (chatObj && chatObj.locked && !unlockedChats.has(jid)) {
     setInspectorVisible(false);
@@ -2500,10 +2508,17 @@ function renderTimeline(forceScroll = false) {
   const cnt = document.getElementById("inChatCount");
   if (cnt) cnt.textContent = inChatFilter ? (list.length + " ditemukan") : "";
   let lastDay = "";
+  if (unreadDividerCount > 0 && !unreadDividerMsgId && !inChatFilter) {
+    const incoming = list.filter(x => !x.is_from_me);
+    const firstUnread = incoming[Math.max(0, incoming.length - unreadDividerCount)];
+    if (firstUnread) unreadDividerMsgId = firstUnread.id;
+  }
   tl.innerHTML = list.map((m, idx) => {
     const prev = idx > 0 ? list[idx - 1] : null;
     const curDay = dayLabel(m.timestamp);
     const sepHtml = curDay && curDay !== lastDay ? `<div class="date-sep"><span>${esc(curDay)}</span></div>` : "";
+    const unreadHtml = (unreadDividerMsgId && m.id === unreadDividerMsgId && unreadDividerCount > 0)
+      ? `<div class="unread-sep"><span>${unreadDividerCount} Pesan Belum Dibaca</span></div>` : "";
     const isGrouped = !sepHtml && prev && prev.is_from_me === m.is_from_me && prev.sender_jid === m.sender_jid && (m.timestamp - prev.timestamp) < 180000;
     lastDay = curDay;
     const raw = m.deleted_original_body || m.body_text || "";
@@ -2560,10 +2575,12 @@ function renderTimeline(forceScroll = false) {
     const innerContent = isKilat
       ? renderKilatTogetherCard(raw, m.is_from_me, fmtTime(m.timestamp))
       : senderHtml + quoteHtml + delHtml + mediaHtml + bodyHtml;
-    return `${sepHtml}<div class="row ${m.is_from_me ? "me" : ""} ${isGrouped ? "grouped" : ""}" data-mi="${idx}">
+    return `${sepHtml}${unreadHtml}<div class="row ${m.is_from_me ? "me" : ""} ${isGrouped ? "grouped" : ""}" data-mi="${idx}">
       <div class="msg-wrap">
         <div class="msg-hover">
           <button class="msg-act" data-ma="reply">Balas</button>
+          ${!isKilat && !m.deleted_original_body ? `<button class="msg-act" data-ma="fwd">Teruskan</button>` : ""}
+          ${isImg && hasImgUrl ? `<button class="msg-act" data-ma="copyimg">Salin Foto</button>` : ""}
           <button class="msg-act" data-ma="rx" data-e="👍">👍</button>
           <button class="msg-act" data-ma="rx" data-e="❤️">❤️</button>
           <button class="msg-act" data-ma="rx" data-e="😂">😂</button>
@@ -2597,6 +2614,11 @@ function renderTimeline(forceScroll = false) {
     row.querySelectorAll("[data-ma]").forEach(btn => btn.onclick = async () => {
       const a = btn.getAttribute("data-ma");
       if (a === "reply") startReply(m);
+      else if (a === "fwd") openForwardModal(m);
+      else if (a === "copyimg") {
+        const u = mediaCache.get(activeJid + "|" + m.id);
+        if (typeof u === "string" && u.startsWith("blob:")) copyImageBlobUrlToClipboard(u);
+      }
       else if (a === "edit") startEdit(m);
       else if (a === "rev") openRevisionsModal(activeJid, m.id);
       else if (a === "rx") { await api("/api/msg-action", { method: "POST", body: JSON.stringify({ action: "react", jid: activeJid, msg_id: m.id, sender_jid: m.sender_jid, is_from_me: m.is_from_me, text: btn.getAttribute("data-e") }) }); await loadMessages(false); }
@@ -2606,6 +2628,76 @@ function renderTimeline(forceScroll = false) {
     });
   });
   if (wasNearBottom) tl.scrollTop = tl.scrollHeight;
+}
+
+async function copyImageBlobUrlToClipboard(blobUrl) {
+  try {
+    if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+      toast("Clipboard gambar tidak didukung browser ini"); return;
+    }
+    const img = new Image();
+    img.src = blobUrl;
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    c.getContext("2d").drawImage(img, 0, 0);
+    const pngBlob = await new Promise(res => c.toBlob(res, "image/png"));
+    if (!pngBlob) { toast("Gagal memproses gambar"); return; }
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+    toast("Gambar disalin ke clipboard!");
+  } catch (e) {
+    toast("Gagal menyalin gambar: " + e.message);
+  }
+}
+
+function openForwardModal(m) {
+  if (!m) return;
+  let q = "";
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0;font-size:15px">Teruskan Pesan</h3>
+      <button class="link-btn" onclick="closeModal()">Batal</button>
+    </div>
+    <input id="fwdSearch" class="field-inp" placeholder="Cari kontak atau grup..." style="margin-bottom:10px" />
+    <div id="fwdList" style="display:flex;flex-direction:column;gap:5px;max-height:300px;overflow-y:auto"></div>`, card => {
+    const listEl = card.querySelector("#fwdList");
+    const draw = () => {
+      const ql = q.toLowerCase();
+      const targets = chats.filter(c => !c.archived && (!ql || (c.title || "").toLowerCase().includes(ql) || c.jid.toLowerCase().includes(ql))).slice(0, 40);
+      if (!targets.length) { listEl.innerHTML = `<div class="empty">Kontak tidak ditemukan.</div>`; return; }
+      listEl.innerHTML = targets.map((c, i) => `<button class="menu-item" data-fi="${i}" style="display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:8px;background:var(--surface)">
+        <div class="avatar sm" style="background:${avatarColor(c.title)}">${c.is_group ? SVG_GROUP : esc(initials(c.title))}</div>
+        <div style="flex:1;text-align:left;min-width:0"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.title)}</div><div class="hint">${c.is_group ? "Grup" : "Kontak"}</div></div>
+        <span style="color:var(--accent);font-size:11.5px;font-weight:600">Kirim</span>
+      </button>`).join("");
+      listEl.querySelectorAll("[data-fi]").forEach(btn => btn.onclick = async () => {
+        const target = targets[Number(btn.getAttribute("data-fi"))];
+        if (!target) return;
+        closeModal();
+        toast("Meneruskan ke " + target.title + "...");
+        try {
+          if (m.media_kind) {
+            const r = await fetch(`/api/media?jid=${encodeURIComponent(activeJid)}&msg=${encodeURIComponent(m.id)}`, { headers: { "X-Kilat-Token": TOKEN } });
+            if (!r.ok) { toast("Media tidak tersedia untuk diteruskan"); return; }
+            const ct = r.headers.get("content-type") || "application/octet-stream";
+            const bytes = new Uint8Array(await (await r.blob()).arrayBuffer());
+            let bin = "";
+            for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+            const rawCap = (m.body_text || "").trim();
+            const cleanCap = /^(?:📷\s*Foto|Foto|🎬\s*Video|Video|🏷️?\s*Stiker|Stiker|Sticker)$/i.test(rawCap) ? "" : rawCap;
+            await api("/api/send-media", { method: "POST", body: JSON.stringify({ jid: target.jid, file_name: m.media_file_name || "kilat-media", mime_type: ct, data_b64: btoa(bin), caption: cleanCap }) });
+          } else {
+            await api("/api/send", { method: "POST", body: JSON.stringify({ jid: target.jid, body: m.body_text || "" }) });
+          }
+          toast("Diteruskan ke " + target.title + "!");
+          await refreshAll();
+        } catch (e) { toast("Gagal meneruskan: " + e.message); }
+      });
+    };
+    card.querySelector("#fwdSearch").oninput = e => { q = e.target.value.trim(); draw(); };
+    draw();
+    setTimeout(() => card.querySelector("#fwdSearch").focus(), 30);
+  });
 }
 
 function startReply(m) {
