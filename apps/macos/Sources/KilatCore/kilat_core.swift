@@ -589,11 +589,21 @@ public protocol KilatClientProtocol : AnyObject {
     
     func analyzeMessageRisk(body: String, fileName: String?)  -> MessageRiskReport
     
+    func backupToGdrive(password: String) throws  -> GDriveBackupStatus
+    
     func cancelScheduledWhatsappMessage(id: String) throws 
     
     func checkpointWhatsappStorage() 
     
+    func clearMediaCache() throws 
+    
+    func configureGdriveOauth(clientId: String, clientSecret: String) throws 
+    
+    func connectGdriveOauth() throws  -> GDriveBackupStatus
+    
     func deleteWhatsappPromise(id: String) throws 
+    
+    func disconnectGdrive() throws 
     
     func downloadWhatsappMedia(chatJid: String, messageId: String) throws  -> Data
     
@@ -606,6 +616,10 @@ public protocol KilatClientProtocol : AnyObject {
     func flagWatchlist(chatJid: String, note: String) throws 
     
     func getApiBearerToken() throws  -> String
+    
+    func getGdriveStatus()  -> GDriveBackupStatus
+    
+    func getMediaCacheStats()  -> MediaCacheStats
     
     func getSenderDossier(chatJid: String)  -> SenderDossier
     
@@ -670,6 +684,8 @@ public protocol KilatClientProtocol : AnyObject {
     func removeWatchlist(chatJid: String) throws 
     
     func resolveUrlRedirectOptIn(url: String)  -> LinkXRayReport
+    
+    func restoreFromGdrive(password: String) throws  -> String
     
     func revokeWhatsappMessage(chatJid: String, messageId: String) throws 
     
@@ -792,7 +808,8 @@ public static func openWithEphemeralKey(profile: String, dataDir: String, keyHex
 }
     
     /**
-     * Opens `KilatClient` using **macOS Keychain** (`security-framework`) for the SQLCipher master key.
+     * Opens `KilatClient` using the platform secret store (macOS Keychain on macOS,
+     * restricted `0600` local key store on Android / Windows / Linux).
      */
 public static func openWithKeychain(profile: String, dataDir: String)throws  -> KilatClient {
     return try  FfiConverterTypeKilatClient.lift(try rustCallWithError(FfiConverterTypeKilatError.lift) {
@@ -833,6 +850,14 @@ open func analyzeMessageRisk(body: String, fileName: String?) -> MessageRiskRepo
 })
 }
     
+open func backupToGdrive(password: String)throws  -> GDriveBackupStatus {
+    return try  FfiConverterTypeGDriveBackupStatus.lift(try rustCallWithError(FfiConverterTypeKilatError.lift) {
+    uniffi_kilat_core_fn_method_kilatclient_backup_to_gdrive(self.uniffiClonePointer(),
+        FfiConverterString.lower(password),$0
+    )
+})
+}
+    
 open func cancelScheduledWhatsappMessage(id: String)throws  {try rustCallWithError(FfiConverterTypeKilatError.lift) {
     uniffi_kilat_core_fn_method_kilatclient_cancel_scheduled_whatsapp_message(self.uniffiClonePointer(),
         FfiConverterString.lower(id),$0
@@ -846,9 +871,36 @@ open func checkpointWhatsappStorage() {try! rustCall() {
 }
 }
     
+open func clearMediaCache()throws  {try rustCallWithError(FfiConverterTypeKilatError.lift) {
+    uniffi_kilat_core_fn_method_kilatclient_clear_media_cache(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+open func configureGdriveOauth(clientId: String, clientSecret: String)throws  {try rustCallWithError(FfiConverterTypeKilatError.lift) {
+    uniffi_kilat_core_fn_method_kilatclient_configure_gdrive_oauth(self.uniffiClonePointer(),
+        FfiConverterString.lower(clientId),
+        FfiConverterString.lower(clientSecret),$0
+    )
+}
+}
+    
+open func connectGdriveOauth()throws  -> GDriveBackupStatus {
+    return try  FfiConverterTypeGDriveBackupStatus.lift(try rustCallWithError(FfiConverterTypeKilatError.lift) {
+    uniffi_kilat_core_fn_method_kilatclient_connect_gdrive_oauth(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
 open func deleteWhatsappPromise(id: String)throws  {try rustCallWithError(FfiConverterTypeKilatError.lift) {
     uniffi_kilat_core_fn_method_kilatclient_delete_whatsapp_promise(self.uniffiClonePointer(),
         FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+open func disconnectGdrive()throws  {try rustCallWithError(FfiConverterTypeKilatError.lift) {
+    uniffi_kilat_core_fn_method_kilatclient_disconnect_gdrive(self.uniffiClonePointer(),$0
     )
 }
 }
@@ -898,6 +950,20 @@ open func flagWatchlist(chatJid: String, note: String)throws  {try rustCallWithE
 open func getApiBearerToken()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKilatError.lift) {
     uniffi_kilat_core_fn_method_kilatclient_get_api_bearer_token(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func getGdriveStatus() -> GDriveBackupStatus {
+    return try!  FfiConverterTypeGDriveBackupStatus.lift(try! rustCall() {
+    uniffi_kilat_core_fn_method_kilatclient_get_gdrive_status(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func getMediaCacheStats() -> MediaCacheStats {
+    return try!  FfiConverterTypeMediaCacheStats.lift(try! rustCall() {
+    uniffi_kilat_core_fn_method_kilatclient_get_media_cache_stats(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -1142,6 +1208,14 @@ open func resolveUrlRedirectOptIn(url: String) -> LinkXRayReport {
     return try!  FfiConverterTypeLinkXRayReport.lift(try! rustCall() {
     uniffi_kilat_core_fn_method_kilatclient_resolve_url_redirect_opt_in(self.uniffiClonePointer(),
         FfiConverterString.lower(url),$0
+    )
+})
+}
+    
+open func restoreFromGdrive(password: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKilatError.lift) {
+    uniffi_kilat_core_fn_method_kilatclient_restore_from_gdrive(self.uniffiClonePointer(),
+        FfiConverterString.lower(password),$0
     )
 })
 }
@@ -1692,6 +1766,104 @@ public func FfiConverterTypeCallerTrustReport_lower(_ value: CallerTrustReport) 
 }
 
 
+public struct GDriveBackupStatus {
+    public var configured: Bool
+    public var connected: Bool
+    public var clientId: String
+    public var accountEmail: String
+    public var lastBackupAtMs: Int64
+    public var lastBackupSize: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(configured: Bool, connected: Bool, clientId: String, accountEmail: String, lastBackupAtMs: Int64, lastBackupSize: UInt64) {
+        self.configured = configured
+        self.connected = connected
+        self.clientId = clientId
+        self.accountEmail = accountEmail
+        self.lastBackupAtMs = lastBackupAtMs
+        self.lastBackupSize = lastBackupSize
+    }
+}
+
+
+
+extension GDriveBackupStatus: Equatable, Hashable {
+    public static func ==(lhs: GDriveBackupStatus, rhs: GDriveBackupStatus) -> Bool {
+        if lhs.configured != rhs.configured {
+            return false
+        }
+        if lhs.connected != rhs.connected {
+            return false
+        }
+        if lhs.clientId != rhs.clientId {
+            return false
+        }
+        if lhs.accountEmail != rhs.accountEmail {
+            return false
+        }
+        if lhs.lastBackupAtMs != rhs.lastBackupAtMs {
+            return false
+        }
+        if lhs.lastBackupSize != rhs.lastBackupSize {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(configured)
+        hasher.combine(connected)
+        hasher.combine(clientId)
+        hasher.combine(accountEmail)
+        hasher.combine(lastBackupAtMs)
+        hasher.combine(lastBackupSize)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGDriveBackupStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GDriveBackupStatus {
+        return
+            try GDriveBackupStatus(
+                configured: FfiConverterBool.read(from: &buf), 
+                connected: FfiConverterBool.read(from: &buf), 
+                clientId: FfiConverterString.read(from: &buf), 
+                accountEmail: FfiConverterString.read(from: &buf), 
+                lastBackupAtMs: FfiConverterInt64.read(from: &buf), 
+                lastBackupSize: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GDriveBackupStatus, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.configured, into: &buf)
+        FfiConverterBool.write(value.connected, into: &buf)
+        FfiConverterString.write(value.clientId, into: &buf)
+        FfiConverterString.write(value.accountEmail, into: &buf)
+        FfiConverterInt64.write(value.lastBackupAtMs, into: &buf)
+        FfiConverterUInt64.write(value.lastBackupSize, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGDriveBackupStatus_lift(_ buf: RustBuffer) throws -> GDriveBackupStatus {
+    return try FfiConverterTypeGDriveBackupStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGDriveBackupStatus_lower(_ value: GDriveBackupStatus) -> RustBuffer {
+    return FfiConverterTypeGDriveBackupStatus.lower(value)
+}
+
+
 /**
  * Trusted inner-circle contact configuration stored in SQLCipher.
  */
@@ -1880,6 +2052,80 @@ public func FfiConverterTypeLinkXRayReport_lift(_ buf: RustBuffer) throws -> Lin
 #endif
 public func FfiConverterTypeLinkXRayReport_lower(_ value: LinkXRayReport) -> RustBuffer {
     return FfiConverterTypeLinkXRayReport.lower(value)
+}
+
+
+public struct MediaCacheStats {
+    public var fileCount: UInt64
+    public var totalBytes: UInt64
+    public var maxBytes: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(fileCount: UInt64, totalBytes: UInt64, maxBytes: UInt64) {
+        self.fileCount = fileCount
+        self.totalBytes = totalBytes
+        self.maxBytes = maxBytes
+    }
+}
+
+
+
+extension MediaCacheStats: Equatable, Hashable {
+    public static func ==(lhs: MediaCacheStats, rhs: MediaCacheStats) -> Bool {
+        if lhs.fileCount != rhs.fileCount {
+            return false
+        }
+        if lhs.totalBytes != rhs.totalBytes {
+            return false
+        }
+        if lhs.maxBytes != rhs.maxBytes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fileCount)
+        hasher.combine(totalBytes)
+        hasher.combine(maxBytes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMediaCacheStats: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaCacheStats {
+        return
+            try MediaCacheStats(
+                fileCount: FfiConverterUInt64.read(from: &buf), 
+                totalBytes: FfiConverterUInt64.read(from: &buf), 
+                maxBytes: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MediaCacheStats, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.fileCount, into: &buf)
+        FfiConverterUInt64.write(value.totalBytes, into: &buf)
+        FfiConverterUInt64.write(value.maxBytes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaCacheStats_lift(_ buf: RustBuffer) throws -> MediaCacheStats {
+    return try FfiConverterTypeMediaCacheStats.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaCacheStats_lower(_ value: MediaCacheStats) -> RustBuffer {
+    return FfiConverterTypeMediaCacheStats.lower(value)
 }
 
 
@@ -4442,13 +4688,28 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kilat_core_checksum_method_kilatclient_analyze_message_risk() != 25636) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kilat_core_checksum_method_kilatclient_backup_to_gdrive() != 4153) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kilat_core_checksum_method_kilatclient_cancel_scheduled_whatsapp_message() != 57264) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kilat_core_checksum_method_kilatclient_checkpoint_whatsapp_storage() != 17775) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kilat_core_checksum_method_kilatclient_clear_media_cache() != 14584) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kilat_core_checksum_method_kilatclient_configure_gdrive_oauth() != 53901) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kilat_core_checksum_method_kilatclient_connect_gdrive_oauth() != 165) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kilat_core_checksum_method_kilatclient_delete_whatsapp_promise() != 56346) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kilat_core_checksum_method_kilatclient_disconnect_gdrive() != 44683) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kilat_core_checksum_method_kilatclient_download_whatsapp_media() != 29115) {
@@ -4467,6 +4728,12 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kilat_core_checksum_method_kilatclient_get_api_bearer_token() != 39681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kilat_core_checksum_method_kilatclient_get_gdrive_status() != 5050) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kilat_core_checksum_method_kilatclient_get_media_cache_stats() != 57323) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kilat_core_checksum_method_kilatclient_get_sender_dossier() != 6333) {
@@ -4565,6 +4832,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kilat_core_checksum_method_kilatclient_resolve_url_redirect_opt_in() != 53756) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kilat_core_checksum_method_kilatclient_restore_from_gdrive() != 62793) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kilat_core_checksum_method_kilatclient_revoke_whatsapp_message() != 35693) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4649,7 +4919,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kilat_core_checksum_constructor_kilatclient_open_with_ephemeral_key() != 43945) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kilat_core_checksum_constructor_kilatclient_open_with_keychain() != 57014) {
+    if (uniffi_kilat_core_checksum_constructor_kilatclient_open_with_keychain() != 8500) {
         return InitializationResult.apiChecksumMismatch
     }
 

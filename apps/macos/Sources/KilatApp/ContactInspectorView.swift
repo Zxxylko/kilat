@@ -690,7 +690,7 @@ struct SharedMediaGallerySheet: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: 680, height: 520)
     }
 
     private func emptyState(icon: String, text: String) -> some View {
