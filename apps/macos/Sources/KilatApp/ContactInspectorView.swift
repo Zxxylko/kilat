@@ -442,7 +442,7 @@ struct SharedFileCompactRow: View {
     }
 }
 
-struct SharedLinkEntry: Identifiable {
+struct SharedLinkEntry: Identifiable, Sendable {
     let id: String
     let urlString: String
     let host: String
@@ -455,48 +455,26 @@ struct SharedMediaGallerySheet: View {
 
     private var filteredMedia: [WaMessage] {
         let q = vm.sharedMediaQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return vm.sharedMediaHistory.filter { msg in
-            let k = msg.mediaKind ?? ""
-            guard k == "image" || k == "video" || k == "ptv" || k == "sticker" else { return false }
-            if q.isEmpty { return true }
-            return (msg.mediaFileName ?? "").lowercased().contains(q)
+        if q.isEmpty { return vm.sharedMediaVisuals }
+        return vm.sharedMediaVisuals.filter { msg in
+            (msg.mediaFileName ?? "").lowercased().contains(q)
                 || msg.bodyText.lowercased().contains(q)
         }
     }
 
     private var filteredFiles: [WaMessage] {
         let q = vm.sharedMediaQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return vm.sharedMediaHistory.filter { msg in
-            let k = msg.mediaKind ?? ""
-            guard !k.isEmpty, k != "image", k != "video", k != "ptv", k != "sticker" else { return false }
-            if q.isEmpty { return true }
-            return (msg.mediaFileName ?? "").lowercased().contains(q)
+        if q.isEmpty { return vm.sharedMediaDocs }
+        return vm.sharedMediaDocs.filter { msg in
+            (msg.mediaFileName ?? "").lowercased().contains(q)
                 || msg.bodyText.lowercased().contains(q)
         }
     }
 
     private var filteredLinks: [SharedLinkEntry] {
         let q = vm.sharedMediaQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-        var results: [SharedLinkEntry] = []
-        for msg in vm.sharedMediaHistory {
-            let text = msg.bodyText
-            guard text.contains("http://") || text.contains("https://"), let detector else { continue }
-            let range = NSRange(text.startIndex..<text.endIndex, in: text)
-            for match in detector.matches(in: text, options: [], range: range) {
-                guard let url = match.url else { continue }
-                let str = url.absoluteString
-                if !q.isEmpty && !str.lowercased().contains(q) { continue }
-                results.append(SharedLinkEntry(
-                    id: "\(msg.id)-\(match.range.location)",
-                    urlString: str,
-                    host: url.host ?? str,
-                    senderName: msg.isFromMe ? "Anda" : msg.senderName,
-                    timestamp: msg.timestamp
-                ))
-            }
-        }
-        return results
+        if q.isEmpty { return vm.sharedMediaLinks }
+        return vm.sharedMediaLinks.filter { $0.urlString.lowercased().contains(q) || $0.host.lowercased().contains(q) }
     }
 
     var body: some View {

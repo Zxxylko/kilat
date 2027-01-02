@@ -235,9 +235,12 @@ final class KilatViewModel: ObservableObject {
     @Published var contactTitles: [String: ContactTitleTag] = ContactTitleStore.load()
     @Published var isTitleEditorPresented: Bool = false
 
-    // Shared Media, Files & Links Gallery (viewport-driven on-demand, zero fixed cap)
+    // Shared Media, Files & Links Gallery (viewport-driven on-demand, pre-indexed off main thread)
     @Published var isSharedMediaSheetPresented: Bool = false
     @Published var sharedMediaHistory: [WaMessage] = []
+    @Published var sharedMediaVisuals: [WaMessage] = []
+    @Published var sharedMediaDocs: [WaMessage] = []
+    @Published var sharedMediaLinks: [SharedLinkEntry] = []
     @Published var isLoadingSharedMedia: Bool = false
     @Published var sharedMediaTab: String = "media"
     @Published var sharedMediaQuery: String = ""
@@ -1017,7 +1020,7 @@ final class KilatViewModel: ObservableObject {
         }
     }
 
-    static func deduplicateMessages(_ list: [WaMessage]) -> [WaMessage] {
+    nonisolated static func deduplicateMessages(_ list: [WaMessage]) -> [WaMessage] {
         var seenIds: Set<String> = []
         var seenMediaFingerprints: Set<String> = []
         var out: [WaMessage] = []
@@ -1471,21 +1474,68 @@ final class KilatViewModel: ObservableObject {
         galleryThumbnails.removeValue(forKey: messageId)
     }
 
+    nonisolated private static func splitSharedMedia(_ list: [WaMessage]) -> ([WaMessage], [WaMessage], [SharedLinkEntry]) {
+        let dedup = deduplicateMessages(list)
+        var visuals: [WaMessage] = []
+        var docs: [WaMessage] = []
+        var links: [SharedLinkEntry] = []
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        for msg in dedup {
+            let k = msg.mediaKind ?? ""
+            if k == "image" || k == "video" || k == "ptv" || k == "sticker" {
+                visuals.append(msg)
+            } else if !k.isEmpty {
+                docs.append(msg)
+            }
+            let text = msg.bodyText
+            if (text.contains("http://") || text.contains("https://")), let detector {
+                let range = NSRange(text.startIndex..<text.endIndex, in: text)
+                for match in detector.matches(in: text, options: [], range: range) {
+                    guard let url = match.url else { continue }
+                    let str = url.absoluteString
+                    links.append(SharedLinkEntry(
+                        id: "\(msg.id)-\(match.range.location)",
+                        urlString: str,
+                        host: url.host ?? str,
+                        senderName: msg.isFromMe ? "Anda" : msg.senderName,
+                        timestamp: msg.timestamp
+                    ))
+                }
+            }
+        }
+        return (visuals, docs, links)
+    }
+
     func openSharedMediaGallery(for chat: WaChat) {
         galleryErrorText = nil
         galleryPreviewImage = nil
         galleryPreviewMessage = nil
         galleryThumbnails.removeAll(keepingCapacity: false)
         inFlightGalleryThumbnails.removeAll()
-        isSharedMediaSheetPresented = true
+        sharedMediaTab = "media"
+        sharedMediaQuery = ""
+        let initialSeed = Array(messages.reversed())
+        let (v0, d0, l0) = Self.splitSharedMedia(initialSeed)
+        sharedMediaHistory = initialSeed
+        sharedMediaVisuals = v0
+        sharedMediaDocs = d0
+        sharedMediaLinks = l0
         isLoadingSharedMedia = true
-        sharedMediaHistory = Self.deduplicateMessages(messages.reversed())
+        isSharedMediaSheetPresented = true
         let jid = chat.jid
         Task {
             defer { isLoadingSharedMedia = false }
             guard let actor = backend, !isAppLocked else { return }
             if let fetched = try? await actor.listWhatsappMessages(chatJid: jid, limit: 500) {
-                self.sharedMediaHistory = Self.deduplicateMessages(fetched.reversed())
+                let rev = Array(fetched.reversed())
+                let (v, d, l) = await Task.detached(priority: .userInitiated) {
+                    Self.splitSharedMedia(rev)
+                }.value
+                guard self.isSharedMediaSheetPresented else { return }
+                self.sharedMediaHistory = rev
+                self.sharedMediaVisuals = v
+                self.sharedMediaDocs = d
+                self.sharedMediaLinks = l
             }
         }
     }
@@ -1493,6 +1543,9 @@ final class KilatViewModel: ObservableObject {
     func closeSharedMediaGallery() {
         isSharedMediaSheetPresented = false
         sharedMediaHistory = []
+        sharedMediaVisuals = []
+        sharedMediaDocs = []
+        sharedMediaLinks = []
         sharedMediaQuery = ""
         galleryThumbnails.removeAll(keepingCapacity: false)
         inFlightGalleryThumbnails.removeAll()
