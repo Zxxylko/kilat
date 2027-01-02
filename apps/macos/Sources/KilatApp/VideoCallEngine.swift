@@ -15,6 +15,8 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
 
     private var captureSession: AVCaptureSession?
     private var compressionSession: VTCompressionSession?
+    private var encodedWidth: Int32 = 0
+    private var encodedHeight: Int32 = 0
     private var decompressionSession: VTDecompressionSession?
     private var formatDesc: CMVideoFormatDescription?
     private var cachedSps: Data?
@@ -67,6 +69,8 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
                 VTCompressionSessionInvalidate(vt)
                 self.compressionSession = nil
             }
+            self.encodedWidth = 0
+            self.encodedHeight = 0
         }
         decodeQueue.async { [weak self] in
             guard let self else { return }
@@ -87,7 +91,12 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             return
         }
         let session = AVCaptureSession()
-        session.sessionPreset = .vga640x480
+        // Prefer native 16:9 widescreen preset on MacBook cameras so pixels are never stretched.
+        if session.canSetSessionPreset(.hd1280x720) {
+            session.sessionPreset = .hd1280x720
+        } else if session.canSetSessionPreset(.vga640x480) {
+            session.sessionPreset = .vga640x480
+        }
         guard session.canAddInput(input) else { return }
         session.addInput(input)
 
@@ -105,12 +114,35 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             conn.isVideoMirrored = true
         }
 
-        // Create VideoToolbox H.264 hardware encoder (640x480, low-latency realtime).
+        self.captureSession = session
+        session.startRunning()
+    }
+
+    private func ensureCompressionSession(for pixelBuffer: CVPixelBuffer) -> VTCompressionSession? {
+        let srcW = CVPixelBufferGetWidth(pixelBuffer)
+        let srcH = CVPixelBufferGetHeight(pixelBuffer)
+        guard srcW > 0, srcH > 0 else { return compressionSession }
+
+        // Preserve exact camera aspect ratio (e.g. 1280x720 -> 640x360, 640x480 -> 640x480),
+        // aligned to even dimensions so H.264 baseline encodes with 1:1 square pixels.
+        let maxW: Double = 640.0
+        let scale = min(1.0, maxW / Double(srcW))
+        let targetW = max(160, Int32((Double(srcW) * scale / 2.0).rounded()) * 2)
+        let targetH = max(120, Int32((Double(srcH) * scale / 2.0).rounded()) * 2)
+
+        if let existing = compressionSession, encodedWidth == targetW, encodedHeight == targetH {
+            return existing
+        }
+        if let old = compressionSession {
+            VTCompressionSessionInvalidate(old)
+            compressionSession = nil
+        }
+
         var vtOut: VTCompressionSession?
         let status = VTCompressionSessionCreate(
             allocator: nil,
-            width: 640,
-            height: 480,
+            width: targetW,
+            height: targetH,
             codecType: kCMVideoCodecType_H264,
             encoderSpecification: nil,
             imageBufferAttributes: nil,
@@ -125,13 +157,19 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 30 as CFNumber)
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 15 as CFNumber)
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: 450_000 as CFNumber)
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: 500_000 as CFNumber)
+            let par: NSDictionary = [
+                kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing: 1,
+                kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing: 1
+            ]
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_PixelAspectRatio, value: par)
             VTCompressionSessionPrepareToEncodeFrames(vt)
             self.compressionSession = vt
+            self.encodedWidth = targetW
+            self.encodedHeight = targetH
+            return vt
         }
-
-        self.captureSession = session
-        session.startRunning()
+        return nil
     }
 
     func captureOutput(
@@ -148,7 +186,7 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             onLocalFrame?(preview)
         }
 
-        guard let vt = compressionSession, let backend = backendRef else { return }
+        guard let vt = ensureCompressionSession(for: pixelBuffer), let backend = backendRef else { return }
         let pts = CMTime(value: frameCounter, timescale: 30)
         VTCompressionSessionEncodeFrame(
             vt,
