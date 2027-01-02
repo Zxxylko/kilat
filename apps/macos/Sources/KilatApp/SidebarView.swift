@@ -5,6 +5,8 @@ import SwiftUI
 struct SidebarView: View {
     @ObservedObject var vm: KilatViewModel
     @ObservedObject var lockManager: AppLockManager
+    @Namespace private var filterPillNS
+    @State private var syncBounceCount = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,26 +65,30 @@ struct SidebarView: View {
                     .accessibilityLabel("Menu percakapan baru")
                 }
 
-                // Filter Pills: Semua / Belum Dibaca / Grup / Arsip
+                // Filter Pills: Semua / Belum Dibaca / Grup / Arsip (sliding spring pill)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(SidebarFilter.allCases) { pill in
                             let isSelected = vm.sidebarFilter == pill
                             Button {
-                                vm.sidebarFilter = pill
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                    vm.sidebarFilter = pill
+                                }
                             } label: {
                                 Text(pill.label)
                                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
-                                    .background(
-                                        Capsule()
-                                            .fill(
-                                                isSelected
-                                                    ? Color.accentColor.opacity(0.18)
-                                                    : Color.primary.opacity(0.05)
-                                            )
-                                    )
+                                    .background {
+                                        if isSelected {
+                                            Capsule()
+                                                .fill(Color.accentColor.opacity(0.18))
+                                                .matchedGeometryEffect(id: "activeFilterPill", in: filterPillNS)
+                                        } else {
+                                            Capsule()
+                                                .fill(Color.primary.opacity(0.05))
+                                        }
+                                    }
                                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                             }
                             .buttonStyle(.plain)
@@ -239,10 +245,12 @@ struct SidebarView: View {
                 .help("Pengaturan Fitur Unik, API & Webhook (⌘,)")
 
                 Button {
+                    syncBounceCount += 1
                     Task { await vm.syncNow() }
                 } label: {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 12))
+                        .symbolEffect(.bounce, value: syncBounceCount)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -313,6 +321,7 @@ private struct ChatRowView: View {
                                 .font(.system(size: 8.5, weight: .bold))
                             Text("\(st.currentDays)")
                                 .font(.system(size: 9.5, weight: .bold))
+                                .monospacedDigit()
                         }
                         .foregroundStyle(st.atRisk ? Color.orange : Color(red: 1.0, green: 0.38, blue: 0.08))
                         .padding(.horizontal, 4.5)
@@ -325,6 +334,7 @@ private struct ChatRowView: View {
 
                     Text(KilatTheme.formatRelativeTimestamp(epochMs: chat.lastMessageAt > 0 ? chat.lastMessageAt : nil))
                         .font(.system(size: 11))
+                        .monospacedDigit()
                         .foregroundStyle(chat.unreadCount > 0 ? Color.accentColor : Color.secondary)
                 }
 
@@ -367,10 +377,12 @@ private struct ChatRowView: View {
                     if chat.unreadCount > 0 {
                         Text("\(chat.unreadCount)")
                             .font(.system(size: 10.5, weight: .bold))
+                            .monospacedDigit()
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(chat.muted ? Color.secondary : Color.accentColor))
+                            .transition(.scale.combined(with: .opacity))
                     }
                 }
             }

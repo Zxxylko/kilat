@@ -11,6 +11,7 @@ struct ConversationDetailView: View {
 
     @FocusState private var isComposerFocused: Bool
     @FocusState private var isSearchFieldFocused: Bool
+    @State private var sendBounceTrigger = 0
 
     private static let quickReactionEmojis = ["👍", "❤️", "😂", "😮", "🙏", "😢"]
 
@@ -65,15 +66,18 @@ struct ConversationDetailView: View {
 
                     if vm.isShowingInChatSearch {
                         inChatSearchBar
+                            .transition(.move(edge: .top).combined(with: .opacity))
                         Divider()
                     }
 
                     if let err = vm.errorBanner {
                         errorBannerStrip(err)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
                     if let toast = vm.infoToast {
                         infoToastStrip(toast)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
                     messageTimeline(for: chat)
@@ -81,6 +85,9 @@ struct ConversationDetailView: View {
                     Divider()
                     composerContainer(for: chat)
                 }
+                .animation(.spring(response: 0.26, dampingFraction: 0.84), value: vm.isShowingInChatSearch)
+                .animation(.spring(response: 0.26, dampingFraction: 0.84), value: vm.infoToast != nil)
+                .animation(.spring(response: 0.26, dampingFraction: 0.84), value: vm.errorBanner != nil)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .onDrop(of: [.fileURL], isTargeted: $vm.isComposerDropTargeted) { providers in
                     handleDroppedFiles(providers)
@@ -713,9 +720,14 @@ struct ConversationDetailView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                        .strokeBorder(
+                            isComposerFocused ? Color.accentColor.opacity(0.65) : Color.primary.opacity(0.12),
+                            lineWidth: isComposerFocused ? 1.25 : 1
+                        )
+                        .animation(.easeOut(duration: 0.16), value: isComposerFocused)
                 )
                 .onSubmit {
+                    sendBounceTrigger += 1
                     Task { await vm.submitComposer() }
                 }
 
@@ -746,11 +758,15 @@ struct ConversationDetailView: View {
                 .help("Jadwalkan kirim pesan otomatis")
 
                 Button {
+                    sendBounceTrigger += 1
                     Task { await vm.submitComposer() }
                 } label: {
                     Image(systemName: vm.editingMessage != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill")
                         .font(.system(size: 24))
                         .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
+                        .symbolEffect(.bounce, value: sendBounceTrigger)
+                        .scaleEffect(canSend ? 1.0 : 0.92)
+                        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: canSend)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
@@ -760,6 +776,9 @@ struct ConversationDetailView: View {
             .padding(.vertical, 10)
             .background(.ultraThinMaterial)
         }
+        .animation(.spring(response: 0.25, dampingFraction: 0.84), value: vm.replyingTo?.id)
+        .animation(.spring(response: 0.25, dampingFraction: 0.84), value: vm.editingMessage?.id)
+        .animation(.spring(response: 0.25, dampingFraction: 0.84), value: vm.pastedImagePreview != nil)
     }
 
     private func composerContextStrip(
@@ -984,6 +1003,7 @@ private struct MessageBubbleView: View {
                         }
                         Text(KilatTheme.formatTimeOfDay(epochMs: message.timestamp))
                             .font(.system(size: 10.5))
+                            .monospacedDigit()
                         if message.isFromMe {
                             deliveryStatusIcon(message.status)
                         }
@@ -1012,6 +1032,12 @@ private struct MessageBubbleView: View {
                             : KilatTheme.incomingBubbleColor(for: colorScheme)),
                     in: RoundedRectangle(cornerRadius: KilatTheme.Radius.bubble, style: .continuous)
                 )
+                .overlay {
+                    if !isBorderlessMedia && !message.isFromMe {
+                        RoundedRectangle(cornerRadius: KilatTheme.Radius.bubble, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05), lineWidth: 0.75)
+                    }
+                }
                 .frame(maxWidth: KilatTheme.Layout.maxBubbleWidth, alignment: message.isFromMe ? .trailing : .leading)
                 }
 
@@ -1026,6 +1052,7 @@ private struct MessageBubbleView: View {
                                     if r.count > 1 {
                                         Text("\(r.count)")
                                             .font(.system(size: 10.5, weight: .semibold))
+                                            .monospacedDigit()
                                             .foregroundStyle(.secondary)
                                     }
                                 }
