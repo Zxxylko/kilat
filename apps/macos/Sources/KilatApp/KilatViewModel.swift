@@ -896,10 +896,7 @@ final class KilatViewModel: ObservableObject {
                 SandboxedImageDecoder.decodeThumbnail(from: data, maxPixelSize: 128)
             }.value
             guard !self.isAppLocked, let image else { return }
-            if self.avatarImages.count >= 48 {
-                self.avatarImages.removeAll(keepingCapacity: true)
-            }
-            if avatarImages.count > 32 {
+            if avatarImages.count > 20 {
                 avatarImages.removeAll(keepingCapacity: false)
             }
             self.avatarImages[jid] = image

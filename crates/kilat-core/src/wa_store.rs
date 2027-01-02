@@ -243,7 +243,8 @@ impl WaStore {
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
             PRAGMA busy_timeout = 5000;
-            PRAGMA cache_size = -1024;
+            PRAGMA cache_size = -512;
+            PRAGMA mmap_size = 0;
             PRAGMA auto_vacuum = INCREMENTAL;
             PRAGMA secure_delete = ON;
             PRAGMA optimize;

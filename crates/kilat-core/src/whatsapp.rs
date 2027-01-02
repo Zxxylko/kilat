@@ -498,6 +498,8 @@ impl WhatsAppEngine {
                 diesel::sql_query(&*pragma).execute(conn)?;
                 diesel::sql_query("PRAGMA cipher_memory_security = ON;").execute(conn)?;
                 diesel::sql_query("PRAGMA secure_delete = ON;").execute(conn)?;
+                diesel::sql_query("PRAGMA cache_size = -512;").execute(conn)?;
+                diesel::sql_query("PRAGMA mmap_size = 0;").execute(conn)?;
                 diesel::sql_query("SELECT count(*) FROM sqlite_master;").execute(conn)?;
                 Ok(())
             });
