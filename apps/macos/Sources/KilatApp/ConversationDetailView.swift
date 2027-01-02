@@ -242,12 +242,6 @@ struct ConversationDetailView: View {
                     Label("Media, File & Tautan", systemImage: "photo.on.rectangle.angled")
                 }
 
-                Button {
-                    vm.openNobar(for: chat)
-                } label: {
-                    Label("Mode Nobar (Nonton Bareng)", systemImage: "tv.fill")
-                }
-
                 Divider()
 
                 Button {

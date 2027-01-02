@@ -4,11 +4,19 @@ import SwiftUI
 
 /// Native macOS Call & Video Call Banner/Window backed by `AVAudioEngine`
 /// with Apple Voice Processing echo cancellation (0 MB extra binary overhead).
+struct FloatingReactionBubble: Identifiable {
+    let id = UUID()
+    let emoji: String
+    let offsetX: CGFloat
+}
+
 @MainActor
 final class CallManager: ObservableObject {
     @Published var isInCall: Bool = false
     @Published var isMuted: Bool = false
     @Published var isCameraOn: Bool = false
+    @Published var isScreenSharing: Bool = false
+    @Published var floatingReactions: [FloatingReactionBubble] = []
     @Published var peerName: String = ""
     @Published var callDurationSecs: Int = 0
     @Published var callPhase: String = "idle"
@@ -192,10 +200,12 @@ final class CallManager: ObservableObject {
         }
     }
 
-    func startVideo(backend: KilatBackendActor) {
-        isCameraOn = true
+    func startVideo(backend: KilatBackendActor, screenShare: Bool = false) {
+        isCameraOn = !screenShare
+        isScreenSharing = screenShare
         videoEngine.start(
             backend: backend,
+            captureScreen: screenShare,
             onLocalFrame: { [weak self] img in
                 Task { @MainActor in self?.localVideoFrame = img }
             },
@@ -205,11 +215,31 @@ final class CallManager: ObservableObject {
         )
     }
 
+    func switchVideoSource(screenShare: Bool) {
+        isScreenSharing = screenShare
+        isCameraOn = !screenShare
+        videoEngine.switchCaptureSource(screen: screenShare)
+    }
+
     func stopVideo() {
         isCameraOn = false
+        isScreenSharing = false
         videoEngine.stop()
         localVideoFrame = nil
         remoteVideoFrame = nil
+    }
+
+    func pushFloatingReaction(_ emoji: String) {
+        let bubble = FloatingReactionBubble(emoji: emoji, offsetX: CGFloat.random(in: -90...90))
+        floatingReactions.append(bubble)
+        if floatingReactions.count > 12 {
+            floatingReactions.removeFirst(floatingReactions.count - 12)
+        }
+        let targetId = bubble.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1600))
+            self?.floatingReactions.removeAll { $0.id == targetId }
+        }
     }
 
     private func schedulePlayout(samples: [Int16]) {
@@ -239,6 +269,8 @@ final class CallManager: ObservableObject {
         playerNode = nil
         isInCall = false
         isCameraOn = false
+        isScreenSharing = false
+        floatingReactions = []
         isMuted = false
         callDurationSecs = 0
         callPhase = "idle"
@@ -460,9 +492,12 @@ struct ActiveCallBarView: View {
     let trust: CallerTrustReport?
     let onToggleMute: () -> Void
     let onToggleVideo: () -> Void
-    let onOpenNobar: () -> Void
+    let onToggleScreenShare: () -> Void
+    let onSendReaction: (String) -> Void
     let onPingCircle: () -> Void
     let onHangup: () -> Void
+
+    private static let nobarReactions = ["😂", "😍", "😱", "😭", "🔥", "❤️"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -512,14 +547,16 @@ struct ActiveCallBarView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Aktifkan / Matikan Video")
+                .help("Aktifkan / Matikan Kamera")
 
-                Button(action: onOpenNobar) {
-                    Image(systemName: "tv.fill")
+                Button(action: onToggleScreenShare) {
+                    Label(callManager.isScreenSharing ? "Stop Nobar" : "Nobar", systemImage: callManager.isScreenSharing ? "stop.circle.fill" : "rectangle.on.rectangle")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
+                .tint(callManager.isScreenSharing ? .orange : .accentColor)
                 .controlSize(.small)
-                .help("Buka Mode Nobar (Nonton Bareng)")
+                .help("Bagikan Layar (Mode Nobar) saat panggilan aktif")
 
                 Button(action: onHangup) {
                     Image(systemName: "phone.down.fill")
@@ -531,18 +568,31 @@ struct ActiveCallBarView: View {
                 .help("Tutup Panggilan")
             }
 
-            if callManager.isCameraOn || callManager.remoteVideoFrame != nil {
+            if callManager.isCameraOn || callManager.isScreenSharing || callManager.remoteVideoFrame != nil {
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.black.opacity(0.90))
+                        .fill(Color.black.opacity(0.92))
                         .overlay {
                             if let remote = callManager.remoteVideoFrame {
                                 Image(decorative: remote, scale: 1.0)
                                     .resizable()
                                     .aspectRatio(contentMode: .fit)
+                            } else if callManager.isScreenSharing, let local = callManager.localVideoFrame {
+                                Image(decorative: local, scale: 1.0)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .overlay(alignment: .topLeading) {
+                                        Label("Berbagi Layar · Mode Nobar", systemImage: "tv.fill")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Capsule().fill(Color.accentColor.opacity(0.88)))
+                                            .padding(10)
+                                    }
                             } else {
                                 VStack(spacing: 6) {
-                                    Image(systemName: "video.fill")
+                                    Image(systemName: callManager.isScreenSharing ? "tv.fill" : "video.fill")
                                         .font(.system(size: 22))
                                         .foregroundStyle(.white.opacity(0.65))
                                     Text(callManager.callPhase == "connected" ? "Menunggu video lawan..." : "Memanggil video...")
@@ -554,7 +604,7 @@ struct ActiveCallBarView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if let local = callManager.localVideoFrame {
+                    if let local = callManager.localVideoFrame, callManager.remoteVideoFrame != nil {
                         Image(decorative: local, scale: 1.0)
                             .resizable()
                             .scaledToFill()
@@ -567,8 +617,40 @@ struct ActiveCallBarView: View {
                             )
                             .padding(8)
                     }
+
+                    // Floating live reaction bubbles over theater stage
+                    ZStack {
+                        ForEach(callManager.floatingReactions) { bubble in
+                            Text(bubble.emoji)
+                                .font(.system(size: 28))
+                                .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
+                                .offset(x: bubble.offsetX, y: -24)
+                                .transition(.asymmetric(insertion: .scale.combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+                    .animation(.easeOut(duration: 0.45), value: callManager.floatingReactions.count)
                 }
-                .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
+
+                // Compact live reaction bar for Nobar fun
+                HStack(spacing: 6) {
+                    Text("Reaksi:")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    ForEach(Self.nobarReactions, id: \.self) { emoji in
+                        Button {
+                            onSendReaction(emoji)
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                    Spacer()
+                }
             }
 
             if let err = callManager.audioError {
@@ -613,7 +695,8 @@ final class FloatingCallWindowController: NSObject, NSWindowDelegate {
             trust: vm.incomingCallTrust,
             onToggleMute: { Task { await vm.toggleCallMute() } },
             onToggleVideo: { Task { await vm.toggleCallVideo() } },
-            onOpenNobar: { vm.openNobar() },
+            onToggleScreenShare: { Task { await vm.toggleCallScreenShare() } },
+            onSendReaction: { emoji in vm.sendNobarReaction(emoji) },
             onPingCircle: { vm.openPingCircleSheet() },
             onHangup: { Task { await vm.hangupActiveCall() } }
         )

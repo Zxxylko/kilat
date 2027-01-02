@@ -27,15 +27,18 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     private var onLocalFrame: (@Sendable (CGImage) -> Void)?
     private var onRemoteFrame: (@Sendable (CGImage) -> Void)?
     private var isRunning = false
+    private var captureScreen = false
     private var frameCounter: Int64 = 0
 
     func start(
         backend: KilatBackendActor,
+        captureScreen: Bool = false,
         onLocalFrame: @escaping @Sendable (CGImage) -> Void,
         onRemoteFrame: @escaping @Sendable (CGImage) -> Void
     ) {
         stop()
         self.backendRef = backend
+        self.captureScreen = captureScreen
         self.onLocalFrame = onLocalFrame
         self.onRemoteFrame = onRemoteFrame
         self.isRunning = true
@@ -89,21 +92,41 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         }
     }
 
+    func switchCaptureSource(screen: Bool) {
+        captureQueue.async { [weak self] in
+            guard let self, self.isRunning, self.captureScreen != screen else { return }
+            self.captureScreen = screen
+            self.captureSession?.stopRunning()
+            self.captureSession = nil
+            self.setupCaptureAndEncoder()
+        }
+    }
+
     private func setupCaptureAndEncoder() {
-        guard isRunning,
-              let device = AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device) else {
-            return
-        }
+        guard isRunning else { return }
         let session = AVCaptureSession()
-        // Prefer native 16:9 widescreen preset on MacBook cameras so pixels are never stretched.
-        if session.canSetSessionPreset(.hd1280x720) {
-            session.sessionPreset = .hd1280x720
-        } else if session.canSetSessionPreset(.vga640x480) {
-            session.sessionPreset = .vga640x480
+
+        if captureScreen {
+            guard let screenInput = AVCaptureScreenInput(displayID: CGMainDisplayID()) else { return }
+            screenInput.minFrameDuration = CMTime(value: 1, timescale: 12)
+            screenInput.capturesCursor = true
+            screenInput.capturesMouseClicks = false
+            guard session.canAddInput(screenInput) else { return }
+            session.addInput(screenInput)
+        } else {
+            guard let device = AVCaptureDevice.default(for: .video),
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                return
+            }
+            // Prefer native 16:9 widescreen preset on MacBook cameras so pixels are never stretched.
+            if session.canSetSessionPreset(.hd1280x720) {
+                session.sessionPreset = .hd1280x720
+            } else if session.canSetSessionPreset(.vga640x480) {
+                session.sessionPreset = .vga640x480
+            }
+            guard session.canAddInput(input) else { return }
+            session.addInput(input)
         }
-        guard session.canAddInput(input) else { return }
-        session.addInput(input)
 
         let output = AVCaptureVideoDataOutput()
         output.videoSettings = [
@@ -114,7 +137,7 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         guard session.canAddOutput(output) else { return }
         session.addOutput(output)
 
-        if let conn = output.connection(with: .video), conn.isVideoMirroringSupported {
+        if !captureScreen, let conn = output.connection(with: .video), conn.isVideoMirroringSupported {
             conn.automaticallyAdjustsVideoMirroring = false
             conn.isVideoMirrored = true
         }
@@ -128,12 +151,13 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         let srcH = CVPixelBufferGetHeight(pixelBuffer)
         guard srcW > 0, srcH > 0 else { return compressionSession }
 
-        // Exact 16-pixel-aligned dimensions matching camera aspect ratio:
-        // 16:9 MacBook FaceTime HD -> 512x288 (exact 16:9, 32x18 macroblocks, square 1:1 pixels)
+        // Exact 16-pixel-aligned dimensions matching source aspect ratio:
+        // Screen Share -> 640x368 (crisp readable text, 12fps, 40x23 macroblocks)
+        // 16:9 MacBook FaceTime HD -> 512x288 (exact 16:9, 32x18 macroblocks)
         // 4:3 legacy webcam -> 640x480 (exact 4:3, 40x30 macroblocks)
         let isWidescreen = Double(srcW) / Double(srcH) > 1.5
-        let targetW: Int32 = isWidescreen ? 512 : 640
-        let targetH: Int32 = isWidescreen ? 288 : 480
+        let targetW: Int32 = captureScreen ? 640 : (isWidescreen ? 512 : 640)
+        let targetH: Int32 = captureScreen ? (isWidescreen ? 368 : 480) : (isWidescreen ? 288 : 480)
 
         if let existing = compressionSession, encodedWidth == targetW, encodedHeight == targetH {
             return existing
@@ -179,8 +203,8 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     ) {
         guard isRunning, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         frameCounter += 1
-        // Throttle to ~15 fps from 30 fps webcam capture for minimal CPU/bandwidth.
-        if frameCounter % 2 == 0 { return }
+        // Throttle webcam from 30fps -> 15fps; screen share is already capped at 12fps.
+        if !captureScreen && frameCounter % 2 == 0 { return }
 
         if let preview = makeCGImage(from: pixelBuffer) {
             onLocalFrame?(preview)

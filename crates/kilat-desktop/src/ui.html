@@ -269,6 +269,14 @@
   #callOverlay.video-mode #callVideoStage { display: flex; }
   #callRemoteCanvas { width: 100%; height: 100%; object-fit: contain; display: block; background: #0d0f13; }
   #callLocalVideo { position: absolute; right: 10px; bottom: 10px; width: 112px; height: 76px; border-radius: 9px; object-fit: cover; border: 1.5px solid rgba(255,255,255,.35); background: #14171d; transform: scaleX(-1); box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  #callLocalVideo.screen-share { transform: none; }
+  #callReactLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .call-react-float { position: absolute; bottom: 14px; font-size: 28px; animation: floatUp 1.5s ease-out forwards; filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)); }
+  @keyframes floatUp { 0% { opacity: 0; transform: translateY(10px) scale(.7); } 20% { opacity: 1; transform: translateY(-14px) scale(1.1); } 100% { opacity: 0; transform: translateY(-120px) scale(.95); } }
+  #callReactBar { display: none; align-items: center; gap: 5px; width: 100%; justify-content: center; flex-shrink: 0; }
+  #callOverlay.video-mode #callReactBar { display: flex; }
+  .react-chip { border: 1px solid var(--divider); background: rgba(255,255,255,.08); border-radius: 999px; padding: 3px 8px; font-size: 14px; cursor: pointer; transition: transform .1s; }
+  .react-chip:hover { transform: scale(1.16); background: rgba(255,255,255,.16); }
   #updateBanner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(10,132,255,.95); color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; display: none; align-items: center; gap: 10px; z-index: 460; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
   #updateBanner a { color: #fff; font-weight: 700; text-decoration: underline; }
   #updateBanner button { background: rgba(255,255,255,.22); border: none; color: #fff; border-radius: 999px; width: 20px; height: 20px; cursor: pointer; font-size: 12px; line-height: 20px; padding: 0; }
@@ -379,6 +387,15 @@
   <div id="callVideoStage">
     <canvas id="callRemoteCanvas" width="640" height="400"></canvas>
     <video id="callLocalVideo" autoplay muted playsinline></video>
+    <div id="callReactLayer"></div>
+  </div>
+  <div id="callReactBar">
+    <button class="react-chip" onclick="sendCallReaction('😂')">😂</button>
+    <button class="react-chip" onclick="sendCallReaction('😍')">😍</button>
+    <button class="react-chip" onclick="sendCallReaction('😱')">😱</button>
+    <button class="react-chip" onclick="sendCallReaction('😭')">😭</button>
+    <button class="react-chip" onclick="sendCallReaction('🔥')">🔥</button>
+    <button class="react-chip" onclick="sendCallReaction('❤️')">❤️</button>
   </div>
   <div id="callAvatar" class="avatar lg" style="width:52px;height:52px;font-size:17px">K</div>
   <div id="callName" style="font-size:14.5px;font-weight:600;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kilat</div>
@@ -1420,7 +1437,6 @@ async function selectChat(jid, title, isGroup) {
       { label: "Cari di Chat (Ctrl+F)", onClick: () => toggleInChatSearch(true) },
       { label: "Rangkum Hari Ini (Offline)", onClick: openOfflineDigest },
       { label: "Media, File & Tautan", onClick: () => openSharedMediaGallery(jid, title) },
-      { label: "Mode Nobar (Nonton Bareng)", onClick: () => openNobarWindow(jid, title) },
       "---",
       { label: "Kilat Together (Mood / Ping / Bucket)", onClick: openTogetherModal },
       { label: "Simpan Kontak & Memori", onClick: () => openSaveContactModal(jid, title, "") },
@@ -2462,13 +2478,15 @@ function renderKilatTogetherCard(raw, isFromMe, timeText) {
   }
   if (kind === "NOBAR") {
     const act = p[1] || "";
+    if (act === "REACT" && p[2]) {
+      return `<div class="kt-pill" style="background:rgba(10,132,255,.12);border-color:rgba(10,132,255,.28)"><span style="font-size:15px">${esc(p[2])}</span><span>Reaksi Nobar</span><span class="hint">${timeText}</span></div>`;
+    }
     const vid = act === "LOAD" ? (p[2] || "") : "";
-    const titleTxt = act === "LOAD" ? (p[3] || "Nonton Bareng YouTube") : (act === "PLAY" ? "Putar bareng" : (act === "PAUSE" ? "Dijeda bersama" : "Sinkronisasi Nobar"));
-    const subTxt = act === "LOAD" ? "Klik Gabung untuk membuka jendela Nobar" : ("Posisi " + fmtNobarSec(Number(p[2] || 0)) + " · " + timeText);
+    const titleTxt = act === "LOAD" ? (p[3] || "Nonton Bareng") : (act === "PLAY" ? "Putar bareng" : (act === "PAUSE" ? "Dijeda bersama" : "Mode Nobar"));
+    const subTxt = act === "LOAD" ? "Aktif saat panggilan" : ("Posisi " + fmtNobarSec(Number(p[2] || 0)) + " · " + timeText);
     return `<div class="kt-card" style="background:rgba(10,132,255,.12);border-color:rgba(10,132,255,.32)">
       <div class="kt-ico" style="background:rgba(10,132,255,.22);color:#60a5fa"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18v12z"/></svg></div>
       <div style="flex:1;min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(titleTxt)}</div><div class="hint">${esc(subTxt)}</div></div>
-      <button class="primary" style="padding:4px 10px;font-size:11.5px" data-nobar-join="${esc(vid)}">Gabung</button>
     </div>`;
   }
   return `<div class="kt-pill kt-purple"><strong>${esc(friendly(raw))}</strong><span class="hint">${timeText}</span></div>`;
@@ -2857,25 +2875,32 @@ function renderCallOverlay() {
     st.textContent = callState.isVideo ? "Memanggil video..." : "Memanggil...";
   }
   act.innerHTML = `<button class="call-btn mute ${callState.muted ? "active" : ""}" id="cbMute" title="${callState.muted ? "Nyalakan mic" : "Bisukan mic"}">${callState.muted ? SVG_MIC_OFF : SVG_MIC}</button>
-                   <button class="call-btn mute ${!callState.isVideo ? "" : "active"}" id="cbVideo" title="${callState.isVideo ? "Matikan kamera" : "Nyalakan kamera"}">${callState.isVideo ? SVG_VID_ON : SVG_VID_OFF}</button>
-                   <button class="call-btn mute" id="cbNobar" title="Mode Nobar (Nonton Bareng)"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18v12z"/></svg></button>
+                   <button class="call-btn mute ${callState.isVideo && !callState.isScreenSharing ? "active" : ""}" id="cbVideo" title="${callState.isVideo && !callState.isScreenSharing ? "Matikan kamera" : "Nyalakan kamera"}">${callState.isVideo && !callState.isScreenSharing ? SVG_VID_ON : SVG_VID_OFF}</button>
+                   <button class="call-btn mute ${callState.isScreenSharing ? "active" : ""}" id="cbShare" title="${callState.isScreenSharing ? "Stop Share Screen (Nobar)" : "Share Screen (Mode Nobar)"}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
                    <button class="call-btn hangup" id="cbHangup" title="Tutup panggilan">${SVG_PHONE_OFF}</button>`;
   act.querySelector("#cbMute").onclick = toggleCallMute;
   act.querySelector("#cbVideo").onclick = toggleCallVideo;
-  act.querySelector("#cbNobar").onclick = () => openNobarWindow(activeJid, activeTitle || callState.peer);
+  act.querySelector("#cbShare").onclick = toggleCallScreenShare;
   act.querySelector("#cbHangup").onclick = hangupVoiceCall;
 }
 
-async function startCallVideoBridge() {
+async function startCallVideoBridge(screenShare = false) {
   stopCallVideoBridge();
   if (!("VideoEncoder" in window) || !("VideoDecoder" in window)) {
     toast("Browser tidak mendukung WebCodecs H.264 — lanjut panggilan suara");
     return;
   }
   try {
-    callVideoStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15 } } });
+    callVideoStream = screenShare
+      ? await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 12 } }, audio: false })
+      : await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15 } } });
+    if (screenShare) {
+      const vt = callVideoStream.getVideoTracks()[0];
+      if (vt) vt.onended = () => { if (callState.isScreenSharing) toggleCallScreenShare(); };
+    }
     const lv = document.getElementById("callLocalVideo");
     if (lv) {
+      lv.classList.toggle("screen-share", !!screenShare);
       lv.srcObject = callVideoStream;
       await lv.play().catch(() => {});
     }
@@ -2883,8 +2908,8 @@ async function startCallVideoBridge() {
     const srcW = (lv && lv.videoWidth) || trackSettings.width || 640;
     const srcH = (lv && lv.videoHeight) || trackSettings.height || 360;
     const isWide = (srcW / Math.max(1, srcH)) > 1.5;
-    const encW = isWide ? 512 : 640;
-    const encH = isWide ? 288 : 480;
+    const encW = screenShare ? 640 : (isWide ? 512 : 640);
+    const encH = screenShare ? (isWide ? 368 : 480) : (isWide ? 288 : 480);
 
     // 1. Hardware H.264 Annex-B Encoder (preserving native camera aspect ratio -> /api/call/video-in)
     callVideoFrameIdx = 0;
@@ -2980,16 +3005,63 @@ function stopCallVideoBridge() {
 
 async function toggleCallVideo() {
   if (!callState.active) return;
-  const next = !callState.isVideo;
-  callState.isVideo = next;
+  const turningOn = !(callState.isVideo && !callState.isScreenSharing);
+  const wasVideo = !!callState.isVideo;
+  callState.isScreenSharing = false;
+  callState.isVideo = turningOn;
   renderCallOverlay();
   try {
-    await api("/api/call/video-toggle", { method: "POST", body: JSON.stringify({ enabled: next }) });
-    if (next && callState.phase === "connected") startCallVideoBridge();
-    else if (!next) stopCallVideoBridge();
+    if (turningOn !== wasVideo) {
+      await api("/api/call/video-toggle", { method: "POST", body: JSON.stringify({ enabled: turningOn }) });
+    }
+    if (turningOn && callState.phase === "connected") startCallVideoBridge(false);
+    else if (!turningOn) stopCallVideoBridge();
   } catch (e) {
     toast("Gagal ubah kamera: " + e.message);
   }
+}
+
+async function toggleCallScreenShare() {
+  if (!callState.active) return;
+  const starting = !callState.isScreenSharing;
+  const wasVideo = !!callState.isVideo;
+  if (starting) {
+    callState.isScreenSharing = true;
+    callState.isVideo = true;
+    renderCallOverlay();
+    try {
+      if (!wasVideo) {
+        await api("/api/call/video-toggle", { method: "POST", body: JSON.stringify({ enabled: true }) });
+      }
+      if (callState.phase === "connected") await startCallVideoBridge(true);
+    } catch (e) {
+      callState.isScreenSharing = false;
+      renderCallOverlay();
+      toast("Share Screen dibatalkan: " + e.message);
+    }
+  } else {
+    callState.isScreenSharing = false;
+    callState.isVideo = false;
+    stopCallVideoBridge();
+    renderCallOverlay();
+    try { await api("/api/call/video-toggle", { method: "POST", body: JSON.stringify({ enabled: false }) }); } catch (_) {}
+  }
+}
+
+function spawnCallFloatingReaction(emoji) {
+  const layer = document.getElementById("callReactLayer");
+  if (!layer) return;
+  const el = document.createElement("div");
+  el.className = "call-react-float";
+  el.textContent = emoji;
+  el.style.left = (15 + Math.random() * 70) + "%";
+  layer.appendChild(el);
+  setTimeout(() => el.remove(), 1550);
+}
+
+function sendCallReaction(emoji) {
+  spawnCallFloatingReaction(emoji);
+  sendNobarToken(`[KILAT:NOBAR|REACT|${emoji}]`);
 }
 
 async function startCallAudioBridge() {
@@ -3314,6 +3386,10 @@ function applyRemoteNobarToken(msg) {
   nobarState.lastMsgId = msg.id;
   const p = (msg.body_text || "").trim().slice(7, -1).split("|");
   const act = p[1] || "";
+  if (act === "REACT" && p[2]) {
+    spawnCallFloatingReaction(p[2]);
+    return;
+  }
   if (act === "LOAD" && p[2]) {
     nobarState.vid = p[2]; nobarState.sec = 0; nobarState.playing = false;
     if (nobarState.open) {

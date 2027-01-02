@@ -473,9 +473,14 @@ private struct RootContainerView: View {
                     FloatingCallWindowController.shared.closeIfOpen()
                 }
             }
+            .onChange(of: vm.callManager.isScreenSharing) { _, sharing in
+                if vm.callManager.isInCall {
+                    FloatingCallWindowController.shared.updateSizeIfNeeded(isVideo: sharing || vm.callManager.isCameraOn)
+                }
+            }
             .onChange(of: vm.callManager.isCameraOn) { _, camOn in
                 if vm.callManager.isInCall {
-                    FloatingCallWindowController.shared.updateSizeIfNeeded(isVideo: camOn)
+                    FloatingCallWindowController.shared.updateSizeIfNeeded(isVideo: camOn || vm.callManager.isScreenSharing)
                 }
             }
             .overlay(alignment: .topTrailing) {

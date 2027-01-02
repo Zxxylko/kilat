@@ -2301,13 +2301,58 @@ final class KilatViewModel: ObservableObject {
             let inner = String(b.dropFirst(7).dropLast(1))
             let parts = inner.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             let peerTitle = chats.first(where: { $0.jid == chatJid })?.title ?? lastNobar.senderName
-            nobarManager.applyRemoteMessage(
-                msgId: lastNobar.id,
-                chatJid: chatJid,
-                peerName: peerTitle,
-                parts: parts,
-                isFromMe: lastNobar.isFromMe
-            )
+            if lastNobar.bodyText.contains("|REACT|") {
+                if !lastNobar.isFromMe, parts.count > 2, lastNobar.id != lastAppliedNobarReactionId {
+                    lastAppliedNobarReactionId = lastNobar.id
+                    callManager.pushFloatingReaction(parts[2])
+                }
+            } else {
+                nobarManager.applyRemoteMessage(
+                    msgId: lastNobar.id,
+                    chatJid: chatJid,
+                    peerName: peerTitle,
+                    parts: parts,
+                    isFromMe: lastNobar.isFromMe
+                )
+            }
+        }
+    }
+
+    private var lastAppliedNobarReactionId: String = ""
+
+    func toggleCallScreenShare() async {
+        guard let actor = backend, callManager.isInCall else { return }
+        if callManager.isScreenSharing {
+            // Stop screen sharing and turn video off cleanly
+            do {
+                try await actor.setWhatsappCallVideoEnabled(false)
+                callManager.stopVideo()
+            } catch let err as KilatError {
+                errorBanner = err.userFacingMessage
+            } catch {
+                errorBanner = error.localizedDescription
+            }
+        } else if callManager.isCameraOn {
+            // Already on video call -> hot-swap webcam to screen share with zero reconnect
+            callManager.switchVideoSource(screenShare: true)
+        } else {
+            // Started from Voice Call -> upgrade to video channel & stream screen directly!
+            do {
+                try await actor.setWhatsappCallVideoEnabled(true)
+                callManager.startVideo(backend: actor, screenShare: true)
+            } catch let err as KilatError {
+                errorBanner = err.userFacingMessage
+            } catch {
+                errorBanner = error.localizedDescription
+            }
+        }
+    }
+
+    func sendNobarReaction(_ emoji: String) {
+        callManager.pushFloatingReaction(emoji)
+        guard let jid = selectedChat?.jid else { return }
+        Task { @MainActor [weak self] in
+            await self?.sendRawProtocolToken(chatJid: jid, token: "[KILAT:NOBAR|REACT|\(emoji)]")
         }
     }
 
