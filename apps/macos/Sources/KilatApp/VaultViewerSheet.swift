@@ -172,12 +172,20 @@ struct VaultViewerSheet: View {
                         }
 
                         if let mk = item.mediaKind {
-                            Label(
-                                item.mediaFileName ?? "Media (\(mk))",
-                                systemImage: mk == "image" ? "photo" : "doc"
-                            )
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                Label(
+                                    item.mediaFileName ?? "Media (\(mk))",
+                                    systemImage: mk == "image" || mk == "sticker" ? "photo" : (mk == "video" || mk == "ptv" ? "video" : "doc")
+                                )
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(mk == "image" || mk == "sticker" ? "Lihat Foto" : (mk == "video" || mk == "ptv" ? "Putar Video" : "Buka File")) {
+                                    Task { await vm.openVaultMedia(item) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
                         }
 
                         if item.kind == "edited" {

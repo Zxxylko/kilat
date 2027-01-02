@@ -2646,17 +2646,36 @@ async function openVault(filter = "all") {
         body.innerHTML = `<div class="empty">Belum ada item di kategori ${esc(LABELS[curFilter] || curFilter)}.</div>`;
         return;
       }
-      body.innerHTML = `<div class="vault-grid">${items.map(v => {
+      body.innerHTML = `<div class="vault-grid">${items.map((v, idx) => {
         const badgeColor = v.kind === "deleted" ? "var(--danger)" : (v.kind === "edited" ? "var(--amber)" : "var(--accent)");
+        const mediaBtn = v.media_kind
+          ? `<button class="secondary" data-vm="${idx}" style="margin-top:4px;font-size:11.5px;padding:4px 9px;align-self:flex-start">${v.media_kind === "image" || v.media_kind === "sticker" ? "Lihat Foto Terhapus" : (v.media_kind === "video" || v.media_kind === "ptv" ? "Putar Video Terhapus" : "Buka File Terhapus")}</button>`
+          : "";
         return `<div class="vault-item">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">
             <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(v.chat_title)}</strong>
             <span style="font-size:10px;font-weight:600;padding:1.5px 6px;border-radius:999px;background:rgba(255,255,255,.07);color:${badgeColor};flex-shrink:0">${esc(v.tag || v.kind)}</span>
           </div>
           <div style="font-size:12.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word">${esc(v.original_text || v.current_text)}</div>
+          ${mediaBtn}
           <div class="hint" style="margin-top:2px">${fmtTime(v.timestamp)}</div>
         </div>`;
       }).join("")}</div>`;
+      body.querySelectorAll("[data-vm]").forEach(b => b.onclick = async () => {
+        const v = items[Number(b.getAttribute("data-vm"))];
+        if (!v) return;
+        b.disabled = true; const old = b.textContent; b.textContent = "Memuat...";
+        try {
+          const r = await fetch(`/api/media?jid=${encodeURIComponent(v.chat_jid)}&id=${encodeURIComponent(v.message_id)}`, { headers: { "X-Kilat-Token": TOKEN } });
+          if (!r.ok) { toast("Media sudah kedaluwarsa atau tidak tersedia"); return; }
+          const ct = r.headers.get("content-type") || "";
+          const url = URL.createObjectURL(await r.blob());
+          if (ct.startsWith("image/")) openLightbox(url);
+          else if (ct.startsWith("video/")) openVideoLightbox(url);
+          else { const a = document.createElement("a"); a.href = url; a.download = v.media_file_name || "kilat-media"; a.click(); }
+        } catch (_) { toast("Gagal memuat media"); }
+        finally { b.disabled = false; b.textContent = old; }
+      });
     }
     card.querySelectorAll("[data-vf]").forEach(b => b.onclick = () => {
       curFilter = b.getAttribute("data-vf");

@@ -1784,6 +1784,39 @@ final class KilatViewModel: ObservableObject {
         isVaultSheetPresented = true
     }
 
+    func openVaultMedia(_ item: VaultItem) async {
+        guard let mk = item.mediaKind else { return }
+        let msg = WaMessage(
+            id: item.messageId,
+            chatJid: item.chatJid,
+            senderJid: "",
+            senderName: item.senderName,
+            isFromMe: false,
+            bodyText: item.originalText.isEmpty ? item.currentText : item.originalText,
+            timestamp: item.timestamp,
+            status: "received",
+            mediaKind: mk,
+            mediaMime: nil,
+            mediaFileName: item.mediaFileName,
+            mediaSize: 0,
+            quotedId: nil,
+            quotedSender: nil,
+            quotedText: nil,
+            reactions: [],
+            isEdited: false,
+            deletedOriginalBody: item.originalText
+        )
+        isVaultSheetPresented = false
+        try? await Task.sleep(nanoseconds: 180_000_000)
+        if mk == "video" || mk == "ptv" {
+            await openInAppVideoPlayer(for: msg)
+        } else if mk == "image" || mk == "sticker" {
+            await openImageLightbox(for: msg)
+        } else {
+            await openMediaInDefaultApp(message: msg)
+        }
+    }
+
     func authenticateVaultAccess() async {
         let ctx = LAContext()
         var error: NSError?

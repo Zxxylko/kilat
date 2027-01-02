@@ -816,7 +816,11 @@ async fn api_inspector(
 #[derive(Serialize)]
 struct VaultDto {
     kind: String,
+    chat_jid: String,
     chat_title: String,
+    message_id: String,
+    media_kind: Option<String>,
+    media_file_name: Option<String>,
     tag: String,
     original_text: String,
     current_text: String,
@@ -843,7 +847,11 @@ async fn api_vault(
             .into_iter()
             .map(|v| VaultDto {
                 kind: v.kind,
+                chat_jid: v.chat_jid,
                 chat_title: v.chat_title,
+                message_id: v.message_id,
+                media_kind: v.media_kind,
+                media_file_name: v.media_file_name,
                 tag: v.tag,
                 original_text: v.original_text,
                 current_text: v.current_text,
