@@ -197,6 +197,7 @@ struct KilatTogetherCardView: View {
     let isFromMe: Bool
     let timeText: String
     let onTapSnapAccept: () -> Void
+    var onApplyTheme: ((ChatBubbleTheme) -> Void)? = nil
 
     private var parsedParts: [String] {
         let trimmed = rawBody.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -295,12 +296,36 @@ struct KilatTogetherCardView: View {
             }
         case "THEME":
             let theme = parts.count > 1 ? (ChatBubbleTheme(rawValue: parts[1]) ?? .classic) : .classic
-            cardPill(
-                icon: theme.sfSymbol,
-                tint: theme.accentSwatch,
-                title: "Tema chat: \(theme.displayName)",
-                subtitle: isFromMe ? "Anda mengubah tema" : "Tema disinkronkan"
-            )
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(theme.accentSwatch.opacity(0.18))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: theme.sfSymbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.accentSwatch)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(isFromMe ? "Tema diubah ke \(theme.displayName)" : "Mengajak pakai tema \(theme.displayName)")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                    Text(isFromMe ? "Terkirim ke lawan bicara · \(timeText)" : "Klik Ikuti Tema untuk menyamakan · \(timeText)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if !isFromMe, let onApplyTheme {
+                    Button("Ikuti Tema") {
+                        onApplyTheme(theme)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(theme.accentSwatch)
+                    .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentSwatch.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentSwatch.opacity(0.28), lineWidth: 0.75))
         default:
             cardPill(icon: "bolt.fill", tint: .accentColor, title: "Kilat Sync", subtitle: nil)
         }

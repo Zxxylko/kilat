@@ -2592,7 +2592,11 @@ function renderKilatTogetherCard(raw, isFromMe, timeText) {
   }
   if (kind === "THEME") {
     const t = CHAT_THEMES.find(x => x.id === p[1]) || CHAT_THEMES[0];
-    return `<div class="kt-pill" style="background:var(--surface);border-color:var(--divider)"><span style="width:10px;height:10px;border-radius:50%;background:${t.outBg};display:inline-block"></span><strong>Tema: ${esc(t.name)}</strong><span class="hint">${timeText}</span></div>`;
+    return `<div class="kt-card" style="background:var(--surface);border-color:var(--divider)">
+      <div class="kt-ico" style="background:${t.outBg};color:${t.outColor}"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2v-.5a1.5 1.5 0 0 1 1.5-1.5H17a5 5 0 0 0 5-5c0-6.08-4.48-11-10-11z"/></svg></div>
+      <div style="flex:1;min-width:0"><div style="font-weight:600">${isFromMe ? "Tema diubah ke " + esc(t.name) : "Mengajak pakai tema " + esc(t.name)}</div><div class="hint">${isFromMe ? "Terkirim ke lawan bicara · " + timeText : "Klik Ikuti Tema untuk menyamakan · " + timeText}</div></div>
+      ${!isFromMe ? `<button class="primary" style="background:${t.outBg};color:${t.outColor};padding:4px 10px;font-size:11.5px;white-space:nowrap" data-apply-theme="${t.id}">Ikuti Tema</button>` : ""}
+    </div>`;
   }
   return `<div class="kt-pill kt-purple"><strong>${esc(friendly(raw))}</strong><span class="hint">${timeText}</span></div>`;
 }
@@ -2630,7 +2634,17 @@ function renderTimeline(forceScroll = false) {
   const tl = document.getElementById("timeline");
   if (!tl) return;
   const wasNearBottom = forceScroll || (tl.scrollHeight - tl.scrollTop - tl.clientHeight < 120);
-  const list = inChatFilter ? currentMessages.filter(m => (m.body_text || "").toLowerCase().includes(inChatFilter)) : currentMessages;
+  // Process Nobar live reactions silently without showing them as chat bubbles
+  for (let i = currentMessages.length - 1; i >= 0; i--) {
+    const m = currentMessages[i];
+    const b = (m.body_text || "").trim();
+    if (b.startsWith("[KILAT:NOBAR|REACT|") && b.endsWith("]")) {
+      applyRemoteNobarToken(m);
+      break;
+    }
+  }
+  const baseList = currentMessages.filter(m => !(m.body_text || "").trim().startsWith("[KILAT:NOBAR|REACT|"));
+  const list = inChatFilter ? baseList.filter(m => (m.body_text || "").toLowerCase().includes(inChatFilter)) : baseList;
   const cnt = document.getElementById("inChatCount");
   if (cnt) cnt.textContent = inChatFilter ? (list.length + " ditemukan") : "";
   let lastDay = "";
@@ -2727,30 +2741,15 @@ function renderTimeline(forceScroll = false) {
     openAttachment(activeJid, m.id, m.media_kind, m.media_file_name);
   });
   tl.querySelectorAll("[data-snap-reply]").forEach(btn => btn.onclick = () => openLiveSnapWebcam());
-  for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i];
-    const b = (m.body_text || "").trim();
-    if (b.startsWith("[KILAT:NOBAR|REACT|") && b.endsWith("]")) {
-      applyRemoteNobarToken(m);
-      break;
-    }
-  }
-  for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i];
-    const b = (m.body_text || "").trim();
-    if (b.startsWith("[KILAT:THEME|") && b.endsWith("]")) {
-      const tid = b.slice(13, -1).trim();
-      if (CHAT_THEMES.some(t => t.id === tid) && lastSyncedThemeMsgByChat[activeJid] !== m.id) {
-        lastSyncedThemeMsgByChat[activeJid] = m.id;
-        if (chatThemes[activeJid] !== tid) {
-          chatThemes[activeJid] = tid;
-          localStorage.setItem("kilat_chat_themes_v1", JSON.stringify(chatThemes));
-          applyActiveChatTheme();
-        }
-      }
-      break;
-    }
-  }
+  tl.querySelectorAll("[data-apply-theme]").forEach(btn => btn.onclick = () => {
+    const tid = btn.getAttribute("data-apply-theme");
+    if (!activeJid || !CHAT_THEMES.some(t => t.id === tid)) return;
+    chatThemes[activeJid] = tid;
+    localStorage.setItem("kilat_chat_themes_v1", JSON.stringify(chatThemes));
+    applyActiveChatTheme();
+    const tObj = CHAT_THEMES.find(t => t.id === tid);
+    toast(`Tema "${tObj ? tObj.name : tid}" diterapkan!`);
+  });
   tl.querySelectorAll(".row").forEach(row => {
     const m = list[Number(row.getAttribute("data-mi"))];
     row.querySelectorAll("[data-ma]").forEach(btn => btn.onclick = async () => {

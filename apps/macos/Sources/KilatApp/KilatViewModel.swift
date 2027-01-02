@@ -379,9 +379,12 @@ final class KilatViewModel: ObservableObject {
     }
 
     var visibleMessages: [WaMessage] {
+        let base = messages.filter {
+            !$0.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[KILAT:NOBAR|REACT|")
+        }
         let q = inChatSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard isShowingInChatSearch, !q.isEmpty else { return messages }
-        return messages.filter { $0.bodyText.lowercased().contains(q) }
+        guard isShowingInChatSearch, !q.isEmpty else { return base }
+        return base.filter { $0.bodyText.lowercased().contains(q) }
     }
 
     static func formatPhoneOrJid(_ jid: String) -> String {
@@ -2373,16 +2376,6 @@ final class KilatViewModel: ObservableObject {
             case "PING":
                 if !msg.isFromMe, msg.id == messages.last?.id {
                     gentlePingBannerText = "Ping lembut dari \(msg.senderName.isEmpty ? "Pasangan" : msg.senderName)"
-                }
-            case "THEME":
-                if parts.count >= 2, let parsed = ChatBubbleTheme(rawValue: parts[1]) {
-                    if lastSyncedThemeMsgIdByChat[chatJid] != msg.id {
-                        lastSyncedThemeMsgIdByChat[chatJid] = msg.id
-                        if chatThemesByJid[chatJid] != parsed.rawValue {
-                            chatThemesByJid[chatJid] = parsed.rawValue
-                            UserDefaults.standard.set(chatThemesByJid, forKey: "kilat.chatThemes.v1")
-                        }
-                    }
                 }
             default:
                 break
