@@ -525,43 +525,42 @@ struct ActiveCallBarView: View {
 
             if callManager.isCameraOn || callManager.remoteVideoFrame != nil {
                 ZStack(alignment: .bottomTrailing) {
-                    if let remote = callManager.remoteVideoFrame {
-                        Image(decorative: remote, scale: 1.0)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 392, height: 220)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    } else {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.black.opacity(0.82))
-                            .frame(width: 392, height: 220)
-                            .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.black.opacity(0.90))
+                        .overlay {
+                            if let remote = callManager.remoteVideoFrame {
+                                Image(decorative: remote, scale: 1.0)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                            } else {
                                 VStack(spacing: 6) {
                                     Image(systemName: "video.fill")
-                                        .font(.system(size: 20))
+                                        .font(.system(size: 22))
                                         .foregroundStyle(.white.opacity(0.65))
                                     Text(callManager.callPhase == "connected" ? "Menunggu video lawan..." : "Memanggil video...")
                                         .font(.caption)
                                         .foregroundStyle(.white.opacity(0.75))
                                 }
-                            )
-                    }
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if let local = callManager.localVideoFrame {
                         Image(decorative: local, scale: 1.0)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 104, height: 74)
+                            .frame(width: 112, height: 74)
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
+                                    .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
                             )
                             .padding(8)
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
             }
 
             if let err = callManager.audioError {
@@ -586,12 +585,81 @@ struct ActiveCallBarView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-        .frame(maxWidth: 420)
         .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Dedicated native floating, movable & freely resizable macOS Call/VC window.
+@MainActor
+final class FloatingCallWindowController: NSObject, NSWindowDelegate {
+    static let shared = FloatingCallWindowController()
+    private var panel: NSPanel?
+    private weak var boundVM: KilatViewModel?
+
+    func show(vm: KilatViewModel, isVideo: Bool) {
+        boundVM = vm
+        let root = ActiveCallBarView(
+            callManager: vm.callManager,
+            trust: vm.incomingCallTrust,
+            onToggleMute: { Task { await vm.toggleCallMute() } },
+            onToggleVideo: { Task { await vm.toggleCallVideo() } },
+            onPingCircle: { vm.openPingCircleSheet() },
+            onHangup: { Task { await vm.hangupActiveCall() } }
+        )
+        let targetSize = isVideo ? NSSize(width: 520, height: 370) : NSSize(width: 380, height: 150)
+
+        if let existing = panel {
+            existing.title = "Panggilan Kilat · \(vm.callManager.peerName)"
+            existing.contentViewController = NSHostingController(rootView: root)
+            if isVideo && existing.frame.height < 280 {
+                existing.setContentSize(targetSize)
+            }
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSPanel(
+            contentRect: NSRect(origin: .zero, size: targetSize),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable, .utilityWindow],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Panggilan Kilat · \(vm.callManager.peerName)"
+        win.level = .floating
+        win.isFloatingPanel = true
+        win.hidesOnDeactivate = false
+        win.isMovableByWindowBackground = true
+        win.isReleasedWhenClosed = false
+        win.minSize = NSSize(width: 340, height: 130)
+        win.delegate = self
+        win.contentViewController = NSHostingController(rootView: root)
+        win.setContentSize(targetSize)
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        panel = win
+    }
+
+    func updateSizeIfNeeded(isVideo: Bool) {
+        guard let win = panel else { return }
+        if isVideo && win.frame.height < 280 {
+            win.setContentSize(NSSize(width: max(win.frame.width, 500), height: 370))
+        }
+    }
+
+    func closeIfOpen() {
+        if let win = panel {
+            win.delegate = nil
+            win.orderOut(nil)
+            panel = nil
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        panel = nil
+        if let vm = boundVM, vm.callManager.isInCall {
+            Task { await vm.hangupActiveCall() }
+        }
     }
 }

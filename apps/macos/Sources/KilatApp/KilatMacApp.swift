@@ -466,17 +466,20 @@ private struct RootContainerView: View {
                     .padding(.top, 12)
                 }
             }
-            .overlay(alignment: .topTrailing) {
+            .onChange(of: vm.callManager.isInCall) { _, active in
+                if active {
+                    FloatingCallWindowController.shared.show(vm: vm, isVideo: vm.callManager.isCameraOn)
+                } else {
+                    FloatingCallWindowController.shared.closeIfOpen()
+                }
+            }
+            .onChange(of: vm.callManager.isCameraOn) { _, camOn in
                 if vm.callManager.isInCall {
-                    ActiveCallBarView(
-                        callManager: vm.callManager,
-                        trust: vm.incomingCallTrust,
-                        onToggleMute: { Task { await vm.toggleCallMute() } },
-                        onToggleVideo: { Task { await vm.toggleCallVideo() } },
-                        onPingCircle: { vm.openPingCircleSheet() },
-                        onHangup: { Task { await vm.hangupActiveCall() } }
-                    )
-                } else if let call = vm.activeIncomingCallBanner {
+                    FloatingCallWindowController.shared.updateSizeIfNeeded(isVideo: camOn)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !vm.callManager.isInCall, let call = vm.activeIncomingCallBanner {
                     IncomingCallBannerView(
                         callerName: call.caller,
                         isVideo: call.isVideo,

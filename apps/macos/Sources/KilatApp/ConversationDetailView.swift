@@ -435,12 +435,15 @@ struct ConversationDetailView: View {
                                 }
                             }
 
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(msg.bodyText, forType: .string)
-                                vm.infoToast = "Teks pesan disalin."
-                            } label: {
-                                Label("Salin Teks", systemImage: "doc.on.doc")
+                            if !KilatTogetherProtocol.isProtocolMessage(msg.bodyText)
+                                && msg.bodyText.trimmingCharacters(in: .whitespacesAndNewlines) != "[KILAT:SNAP_REQ]" {
+                                Button {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(msg.bodyText, forType: .string)
+                                    vm.infoToast = "Teks pesan disalin."
+                                } label: {
+                                    Label("Salin Teks", systemImage: "doc.on.doc")
+                                }
                             }
 
                             Button {
@@ -860,6 +863,7 @@ private struct MessageBubbleView: View {
                         timeText: KilatTheme.formatTimeOfDay(epochMs: message.timestamp),
                         onTapSnapAccept: onAcceptSnap
                     )
+                    .textSelection(.disabled)
                 } else {
                 VStack(alignment: .leading, spacing: 5) {
                     if isGroupChat && !message.isFromMe && !message.senderName.isEmpty {
