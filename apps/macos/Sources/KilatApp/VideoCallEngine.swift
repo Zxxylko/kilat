@@ -46,12 +46,14 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
 
         pollTask = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                guard let self else { break }
+                guard let self, self.isRunning else { break }
                 let annexB = backend.popCallVideoH264(timeoutMs: 80)
                 if !annexB.isEmpty {
                     self.decodeQueue.async { [weak self] in
                         self?.decodeAnnexB(annexB)
                     }
+                } else {
+                    try? await Task.sleep(for: .milliseconds(25))
                 }
             }
         }
@@ -65,6 +67,9 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             guard let self else { return }
             self.captureSession?.stopRunning()
             self.captureSession = nil
+        }
+        encodeQueue.async { [weak self] in
+            guard let self else { return }
             if let vt = self.compressionSession {
                 VTCompressionSessionInvalidate(vt)
                 self.compressionSession = nil
@@ -123,12 +128,12 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         let srcH = CVPixelBufferGetHeight(pixelBuffer)
         guard srcW > 0, srcH > 0 else { return compressionSession }
 
-        // Preserve exact camera aspect ratio (e.g. 1280x720 -> 640x360, 640x480 -> 640x480),
-        // aligned to even dimensions so H.264 baseline encodes with 1:1 square pixels.
-        let maxW: Double = 640.0
-        let scale = min(1.0, maxW / Double(srcW))
-        let targetW = max(160, Int32((Double(srcW) * scale / 2.0).rounded()) * 2)
-        let targetH = max(120, Int32((Double(srcH) * scale / 2.0).rounded()) * 2)
+        // Exact 16-pixel-aligned dimensions matching camera aspect ratio:
+        // 16:9 MacBook FaceTime HD -> 512x288 (exact 16:9, 32x18 macroblocks, square 1:1 pixels)
+        // 4:3 legacy webcam -> 640x480 (exact 4:3, 40x30 macroblocks)
+        let isWidescreen = Double(srcW) / Double(srcH) > 1.5
+        let targetW: Int32 = isWidescreen ? 512 : 640
+        let targetH: Int32 = isWidescreen ? 288 : 480
 
         if let existing = compressionSession, encodedWidth == targetW, encodedHeight == targetH {
             return existing
@@ -157,12 +162,7 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 30 as CFNumber)
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 15 as CFNumber)
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: 500_000 as CFNumber)
-            let par: NSDictionary = [
-                kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing: 1,
-                kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing: 1
-            ]
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_PixelAspectRatio, value: par)
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: 450_000 as CFNumber)
             VTCompressionSessionPrepareToEncodeFrames(vt)
             self.compressionSession = vt
             self.encodedWidth = targetW
@@ -207,7 +207,10 @@ final class VideoCallEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
 
     private func makeCGImage(from pixelBuffer: CVPixelBuffer) -> CGImage? {
         let ci = CIImage(cvPixelBuffer: pixelBuffer)
-        return ciContext.createCGImage(ci, from: ci.extent)
+        let maxPreviewW: CGFloat = 320
+        let scale = ci.extent.width > maxPreviewW ? (maxPreviewW / ci.extent.width) : 1.0
+        let scaled = scale < 1.0 ? ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : ci
+        return ciContext.createCGImage(scaled, from: scaled.extent)
     }
 
     private static func extractAnnexB(from sampleBuffer: CMSampleBuffer) -> Data {
