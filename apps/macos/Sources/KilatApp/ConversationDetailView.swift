@@ -15,101 +15,94 @@ struct ConversationDetailView: View {
     private static let quickReactionEmojis = ["👍", "❤️", "😂", "😮", "🙏", "😢"]
 
     var body: some View {
-        Group {
-            if let chat = vm.selectedChat {
-                if vm.isChatCurrentlyLocked(chat) {
-                    VStack(spacing: 14) {
-                        Image(systemName: "lock.shield.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(Color.accentColor)
-                        Text("Chat \"\(chat.title)\" Terkunci")
-                            .font(.system(size: 17, weight: .semibold))
-                        Text("Gunakan Touch ID atau password macOS untuk melihat isi percakapan ini.")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
-                        Button {
-                            Task { await vm.unlockSingleChatWithTouchId(chat) }
-                        } label: {
-                            Label("Buka dengan Touch ID", systemImage: "touchid")
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                        }
-                        .buttonStyle(.borderedProminent)
+        if let chat = vm.selectedChat {
+            if vm.isChatCurrentlyLocked(chat) {
+                VStack(spacing: 14) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(Color.accentColor)
+                    Text("Chat \"\(chat.title)\" Terkunci")
+                        .font(.system(size: 17, weight: .semibold))
+                    Text("Gunakan Touch ID atau password macOS untuk melihat isi percakapan ini.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Task { await vm.unlockSingleChatWithTouchId(chat) }
+                    } label: {
+                        Label("Buka dengan Touch ID", systemImage: "touchid")
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                } else {
-                    VStack(spacing: 0) {
-                        chatHeader(for: chat)
-                        Divider()
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+            } else {
+                VStack(spacing: 0) {
+                    chatHeader(for: chat)
+                    Divider()
 
-                        if let card = vm.activeMemoryCard, card.pinNote, !card.privateNote.isEmpty {
-                            HStack(spacing: 8) {
-                                Image(systemName: "note.text")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.purple)
-                                Text(card.privateNote)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .lineLimit(1)
-                                Spacer()
-                                Button("Edit") {
-                                    Task { await vm.openSaveContactSheet(for: chat) }
-                                }
-                                .buttonStyle(.link)
-                                .font(.caption)
+                    if let card = vm.activeMemoryCard, card.pinNote, !card.privateNote.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "note.text")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.purple)
+                            Text(card.privateNote)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Button("Edit") {
+                                Task { await vm.openSaveContactSheet(for: chat) }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .background(Color.purple.opacity(0.09))
-                            Divider()
+                            .buttonStyle(.link)
+                            .font(.caption)
                         }
-
-                        if vm.isShowingInChatSearch {
-                            inChatSearchBar
-                            Divider()
-                        }
-
-                        if let err = vm.errorBanner {
-                            errorBannerStrip(err)
-                        }
-
-                        if let toast = vm.infoToast {
-                            infoToastStrip(toast)
-                        }
-
-                        messageTimeline(for: chat)
-
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .background(Color.purple.opacity(0.09))
                         Divider()
-                        composerContainer(for: chat)
                     }
-                    .background(Color(nsColor: .windowBackgroundColor))
-                    .onDrop(of: [.fileURL], isTargeted: $vm.isComposerDropTargeted) { providers in
-                        handleDroppedFiles(providers)
+
+                    if vm.isShowingInChatSearch {
+                        inChatSearchBar
+                        Divider()
                     }
-                    .overlay {
-                        if vm.isComposerDropTargeted {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(Color.accentColor.opacity(0.10))
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8]))
-                                Label("Lepas file untuk dikirim terenkripsi via WhatsApp", systemImage: "arrow.up.doc.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .padding(14)
-                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                            }
-                            .padding(12)
+
+                    if let err = vm.errorBanner {
+                        errorBannerStrip(err)
+                    }
+
+                    if let toast = vm.infoToast {
+                        infoToastStrip(toast)
+                    }
+
+                    messageTimeline(for: chat)
+
+                    Divider()
+                    composerContainer(for: chat)
+                }
+                .background(Color(nsColor: .windowBackgroundColor))
+                .onDrop(of: [.fileURL], isTargeted: $vm.isComposerDropTargeted) { providers in
+                    handleDroppedFiles(providers)
+                }
+                .overlay {
+                    if vm.isComposerDropTargeted {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(Color.accentColor.opacity(0.10))
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8]))
+                            Label("Lepas file untuk dikirim terenkripsi via WhatsApp", systemImage: "arrow.up.doc.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(14)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
                         }
+                        .padding(12)
                     }
                 }
-            } else {
-                emptyDetailPlaceholder
             }
-        }
-        .sheet(isPresented: $vm.isSharedMediaSheetPresented, onDismiss: {
-            vm.closeSharedMediaGallery()
-        }) {
-            SharedMediaGallerySheet(vm: vm)
+        } else {
+            emptyDetailPlaceholder
         }
     }
 

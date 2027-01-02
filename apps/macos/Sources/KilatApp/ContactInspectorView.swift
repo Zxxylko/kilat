@@ -252,10 +252,9 @@ struct ContactInspectorView: View {
                         vm.openSharedMediaGallery(for: chat)
                     } label: {
                         Text("Lihat Semua")
-                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
             }
 
@@ -704,5 +703,61 @@ struct SharedMediaGallerySheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 80)
+    }
+}
+
+/// Pure AppKit native sheet presenter for Shared Media, Files & Links.
+/// Attaches directly to Kilat's active NSWindow via `beginSheet` (immune to SwiftUI `.sheet` chain bugs and `NavigationSplitView` layer issues).
+@MainActor
+final class SharedMediaSheetController {
+    static let shared = SharedMediaSheetController()
+    private var sheetWindow: NSWindow?
+    private weak var parentWindow: NSWindow?
+
+    func present(vm: KilatViewModel, title: String) {
+        dismissIfPresented()
+
+        let host = NSHostingController(rootView: SharedMediaGallerySheet(vm: vm))
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Media, File & Tautan · \(title)"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = host
+        win.setContentSize(NSSize(width: 680, height: 520))
+        sheetWindow = win
+
+        let hostWin = NSApp.keyWindow
+            ?? NSApp.mainWindow
+            ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
+
+        if let hostWin {
+            parentWindow = hostWin
+            hostWin.beginSheet(win) { [weak self, weak vm] _ in
+                self?.sheetWindow = nil
+                self?.parentWindow = nil
+                if let vm, vm.isSharedMediaSheetPresented {
+                    vm.closeSharedMediaGallery()
+                }
+            }
+        } else {
+            win.center()
+            win.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func dismissIfPresented() {
+        guard let win = sheetWindow else { return }
+        if let parent = parentWindow, parent.sheets.contains(win) {
+            parent.endSheet(win)
+        } else {
+            win.orderOut(nil)
+        }
+        sheetWindow = nil
+        parentWindow = nil
     }
 }

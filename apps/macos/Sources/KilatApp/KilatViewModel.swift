@@ -1522,7 +1522,7 @@ final class KilatViewModel: ObservableObject {
         sharedMediaLinks = l0
         isLoadingSharedMedia = true
         isSharedMediaSheetPresented = true
-        NSLog("[Kilat] openSharedMediaGallery: visuals=%d docs=%d links=%d", v0.count, d0.count, l0.count)
+        SharedMediaSheetController.shared.present(vm: self, title: chat.title)
         let jid = chat.jid
         Task {
             defer { isLoadingSharedMedia = false }
@@ -1543,6 +1543,7 @@ final class KilatViewModel: ObservableObject {
 
     func closeSharedMediaGallery() {
         isSharedMediaSheetPresented = false
+        SharedMediaSheetController.shared.dismissIfPresented()
         sharedMediaHistory = []
         sharedMediaVisuals = []
         sharedMediaDocs = []

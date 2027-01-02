@@ -59,6 +59,14 @@ struct KilatMacApp: App {
                 .keyboardShortcut("i", modifiers: [.command])
                 .disabled(lockManager.isLocked || vm.selectedChat == nil)
 
+                Button("Media, File & Tautan...") {
+                    if let chat = vm.selectedChat {
+                        vm.openSharedMediaGallery(for: chat)
+                    }
+                }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(lockManager.isLocked || vm.selectedChat == nil)
+
                 Divider()
 
                 Button("Radar Janji & Pengingat Offline...") {
