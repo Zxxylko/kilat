@@ -1629,6 +1629,112 @@ async fn api_update_check(
     Ok(Json(res))
 }
 
+fn cleanup_old_updater_binary() {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut old = exe.as_os_str().to_os_string();
+        old.push(".old");
+        let _ = std::fs::remove_file(PathBuf::from(old));
+        let mut staging = exe.as_os_str().to_os_string();
+        staging.push(".new");
+        let _ = std::fs::remove_file(PathBuf::from(staging));
+    }
+}
+
+fn download_and_swap_update() -> Result<PathBuf, String> {
+    let info = fetch_latest_github_release();
+    if !info.download_url.starts_with("https://github.com/Zxxylko/kilat/releases/download/") {
+        return Err("URL aset rilis tidak tersedia untuk platform ini.".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("Gagal mendeteksi lokasi aplikasi: {e}"))?;
+    let mut new_os = exe.as_os_str().to_os_string();
+    new_os.push(".new");
+    let new_path = PathBuf::from(new_os);
+    let mut old_os = exe.as_os_str().to_os_string();
+    old_os.push(".old");
+    let old_path = PathBuf::from(old_os);
+
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .build()
+        .new_agent();
+    let mut resp = agent
+        .get(&info.download_url)
+        .header("User-Agent", "Kilat-Desktop-Updater")
+        .call()
+        .map_err(|e| format!("Gagal mengunduh pembaruan: {e}"))?;
+
+    use std::io::Read;
+    let mut reader = resp.body_mut().as_reader().take(80 * 1024 * 1024);
+    let mut out = std::fs::File::create(&new_path)
+        .map_err(|e| format!("Gagal menyiapkan file pembaruan (coba pindahkan Kilat ke folder non-sistem): {e}"))?;
+    let written = std::io::copy(&mut reader, &mut out)
+        .map_err(|e| format!("Unduhan terputus: {e}"))?;
+    drop(out);
+
+    if written < 4 * 1024 * 1024 {
+        let _ = std::fs::remove_file(&new_path);
+        return Err("File pembaruan tidak lengkap atau rusak.".into());
+    }
+
+    // Verify executable magic bytes before replacing current binary
+    let mut magic = [0u8; 4];
+    {
+        let mut f = std::fs::File::open(&new_path).map_err(|e| e.to_string())?;
+        std::io::Read::read_exact(&mut f, &mut magic).map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
+    if &magic[..2] != b"MZ" {
+        let _ = std::fs::remove_file(&new_path);
+        return Err("Header binary Windows (.exe) tidak valid.".into());
+    }
+    #[cfg(target_os = "linux")]
+    if &magic != b"\x7fELF" {
+        let _ = std::fs::remove_file(&new_path);
+        return Err("Header binary Linux (ELF) tidak valid.".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&new_path, std::fs::Permissions::from_mode(0o755));
+    }
+
+    let _ = std::fs::remove_file(&old_path);
+    std::fs::rename(&exe, &old_path)
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&new_path);
+            format!("Gagal mengganti binary lama: {e}")
+        })?;
+    if let Err(e) = std::fs::rename(&new_path, &exe) {
+        let _ = std::fs::rename(&old_path, &exe);
+        return Err(format!("Gagal memasang binary baru (rollback aman): {e}"));
+    }
+    Ok(exe)
+}
+
+async fn api_update_install(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let exe = tokio::task::spawn_blocking(download_and_swap_update)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(650));
+        let _ = std::process::Command::new(&exe).spawn();
+        std::process::exit(0);
+    });
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "message": "Pembaruan selesai! Kilat sedang restart otomatis..."
+    })))
+}
+
 #[derive(Deserialize)]
 struct LocalBackupExportReq {
     password: String,
@@ -1981,6 +2087,7 @@ fn open_native_window(url: &str) {
 
 #[tokio::main]
 async fn main() {
+    cleanup_old_updater_binary();
     let data_dir = default_data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     let client = KilatClient::open_with_keychain(
@@ -2047,6 +2154,7 @@ async fn main() {
         .route("/api/call/video-in", post(api_call_video_in))
         .route("/api/autostart", get(api_get_autostart).post(api_set_autostart))
         .route("/api/update-check", get(api_update_check))
+        .route("/api/update-install", post(api_update_install))
         .route("/api/backup/export", post(api_local_backup_export))
         .route("/api/backup/import", post(api_local_backup_import))
         .route("/api/gdrive/status", get(api_gdrive_status))
