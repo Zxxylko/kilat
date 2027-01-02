@@ -2225,6 +2225,8 @@ dependencies = [
  "serde_json",
  "subtle",
  "tokio",
+ "ureq",
+ "windows-sys 0.52.0",
  "winresource",
 ]
 

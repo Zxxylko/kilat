@@ -251,12 +251,21 @@
   #lockOverlay { position: fixed; inset: 0; background: var(--bg); z-index: 600; display: none; align-items: center; justify-content: center; }
   #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.86); display: none; align-items: center; justify-content: center; z-index: 500; padding: 24px; cursor: zoom-out; }
   #lightbox img { max-width: 92vw; max-height: 90vh; border-radius: 12px; }
-  #callOverlay { position: fixed; top: 18px; right: 18px; width: 310px; background: rgba(34,36,41,.94); backdrop-filter: blur(22px) saturate(160%); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 16px; box-shadow: 0 18px 46px rgba(0,0,0,.52); z-index: 450; display: none; flex-direction: column; align-items: center; gap: 10px; animation: popIn .18s cubic-bezier(.22,1,.36,1); }
+  #callOverlay { position: fixed; top: 18px; right: 18px; width: 320px; background: rgba(34,36,41,.94); backdrop-filter: blur(22px) saturate(160%); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 16px; box-shadow: 0 18px 46px rgba(0,0,0,.52); z-index: 450; display: none; flex-direction: column; align-items: center; gap: 10px; animation: popIn .18s cubic-bezier(.22,1,.36,1); transition: width .18s ease; }
+  #callOverlay.video-mode { width: 440px; }
   body.light #callOverlay { background: rgba(255,255,255,.95); border-color: rgba(0,0,0,.10); }
-  .call-actions { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 4px; }
+  #callVideoStage { position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 12px; overflow: hidden; background: #0d0f13; display: none; align-items: center; justify-content: center; }
+  #callOverlay.video-mode #callVideoStage { display: flex; }
+  #callRemoteCanvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #callLocalVideo { position: absolute; right: 10px; bottom: 10px; width: 112px; height: 76px; border-radius: 9px; object-fit: cover; border: 1.5px solid rgba(255,255,255,.35); background: #14171d; transform: scaleX(-1); box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  #updateBanner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(10,132,255,.95); color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; display: none; align-items: center; gap: 10px; z-index: 460; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  #updateBanner a { color: #fff; font-weight: 700; text-decoration: underline; }
+  #updateBanner button { background: rgba(255,255,255,.22); border: none; color: #fff; border-radius: 999px; width: 20px; height: 20px; cursor: pointer; font-size: 12px; line-height: 20px; padding: 0; }
+  .call-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 4px; }
   .call-btn { width: 44px; height: 44px; border-radius: 50%; border: none; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: transform .12s, opacity .12s; }
   .call-btn:hover { transform: scale(1.06); }
   .call-btn.accept { background: #34c759; }
+  .call-btn.video-acc { background: #0a84ff; }
   .call-btn.hangup { background: #ff453a; }
   .call-btn.mute { background: rgba(255,255,255,.14); color: var(--text); }
   .call-btn.mute.active { background: #f59e0b; color: #fff; }
@@ -324,7 +333,16 @@
   </div>
 </div>
 <div id="toast"></div>
+<div id="updateBanner">
+  <span id="updateBannerText">Pembaruan Kilat tersedia</span>
+  <a id="updateBannerLink" href="#" target="_blank" rel="noopener">Unduh</a>
+  <button onclick="document.getElementById('updateBanner').style.display='none'" title="Tutup">×</button>
+</div>
 <div id="callOverlay">
+  <div id="callVideoStage">
+    <canvas id="callRemoteCanvas" width="640" height="400"></canvas>
+    <video id="callLocalVideo" autoplay muted playsinline></video>
+  </div>
   <div id="callAvatar" class="avatar lg" style="width:52px;height:52px;font-size:17px">K</div>
   <div id="callName" style="font-size:14.5px;font-weight:600;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kilat</div>
   <div id="callStatus" class="hint" style="font-variant-numeric:tabular-nums">Memanggil...</div>
@@ -641,12 +659,56 @@ document.addEventListener("keydown", e => {
   }
 });
 
+let idleLockEnabled = localStorage.getItem("kilat_idle_lock") === "1";
+let lastActivityAt = Date.now();
+["mousemove","keydown","mousedown","touchstart"].forEach(ev => {
+  window.addEventListener(ev, () => { lastActivityAt = Date.now(); }, { passive: true });
+});
+setInterval(() => {
+  if (!idleLockEnabled) return;
+  const pin = localStorage.getItem("kilat_app_pin");
+  const ov = document.getElementById("lockOverlay");
+  if (pin && ov && ov.style.display !== "flex" && (Date.now() - lastActivityAt) >= 15 * 60 * 1000) {
+    lockApp();
+  }
+}, 15000);
+
+function openPinModal({ title, subtitle, confirmLabel, allowEmpty = false, onSubmit }) {
+  openModal(`<h3 style="margin:0 0 6px">${esc(title)}</h3>
+    <div class="hint" style="margin-bottom:12px">${esc(subtitle)}</div>
+    <input id="pinModalInp" type="password" class="field-inp" placeholder="Masukkan PIN (4-8 digit)" maxlength="12" style="text-align:center;letter-spacing:4px;font-size:15px" />
+    <div id="pinModalErr" class="hint" style="color:var(--danger);margin-top:6px;min-height:16px"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
+      <button class="secondary" onclick="closeModal()">Batal</button>
+      <button class="primary" id="pinModalOk">${esc(confirmLabel || "Simpan")}</button>
+    </div>`, card => {
+    const inp = card.querySelector("#pinModalInp");
+    const err = card.querySelector("#pinModalErr");
+    const submit = () => {
+      const val = (inp.value || "").trim();
+      if (!allowEmpty && val.length < 4) { err.textContent = "PIN minimal 4 karakter."; inp.focus(); return; }
+      const res = onSubmit(val, msg => { err.textContent = msg; inp.select(); inp.focus(); });
+      if (res !== false) closeModal();
+    };
+    card.querySelector("#pinModalOk").onclick = submit;
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+    setTimeout(() => inp.focus(), 30);
+  });
+}
+
 function lockApp() {
-  let pin = localStorage.getItem("kilat_app_pin");
+  const pin = localStorage.getItem("kilat_app_pin");
   if (!pin) {
-    pin = prompt("Buat PIN App Lock (4-8 digit) untuk mengunci layar Kilat:");
-    if (!pin || pin.trim().length < 4) return;
-    localStorage.setItem("kilat_app_pin", pin.trim());
+    openPinModal({
+      title: "Buat PIN App Lock",
+      subtitle: "Lindungi Kilat dengan PIN lokal (4-8 digit) sebelum mengunci layar.",
+      confirmLabel: "Buat & Kunci",
+      onSubmit: val => {
+        localStorage.setItem("kilat_app_pin", val);
+        setTimeout(() => lockApp(), 40);
+      }
+    });
+    return;
   }
   document.getElementById("lockOverlay").style.display = "flex";
   const inp = document.getElementById("unlockPin");
@@ -657,6 +719,7 @@ function tryUnlock() {
   const pin = localStorage.getItem("kilat_app_pin") || "";
   const entered = (document.getElementById("unlockPin").value || "").trim();
   if (entered === pin) {
+    lastActivityAt = Date.now();
     document.getElementById("lockOverlay").style.display = "none";
   } else {
     toast("PIN salah!");
@@ -665,7 +728,11 @@ function tryUnlock() {
 document.getElementById("unlockPin").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
 
 async function openSettingsModal() {
-  const [s, gd] = await Promise.all([api("/api/settings"), api("/api/gdrive/status")]);
+  const [s, gd, autoSt] = await Promise.all([
+    api("/api/settings"),
+    api("/api/gdrive/status"),
+    api("/api/autostart").catch(() => ({ supported: false, enabled: false }))
+  ]);
   const curTheme = localStorage.getItem("kilat_theme") || "system";
   const notifState = ("Notification" in window) ? Notification.permission : "unsupported";
   const lastBk = gd.last_backup_at_ms ? (new Date(gd.last_backup_at_ms).toLocaleString("id-ID") + " (" + fmtBytes(gd.last_backup_size) + ")") : "Belum pernah";
@@ -680,6 +747,14 @@ async function openSettingsModal() {
         </div>
       </div>
       <div class="ins-div"></div>
+      ${autoSt.supported ? `<label style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
+        <span><strong>Jalankan saat Windows Nyala (System Tray)</strong><br><span class="hint">Tetap aktif di pojok taskbar agar notifikasi &amp; panggilan selalu masuk</span></span>
+        <input type="checkbox" id="stAutostart" ${autoSt.enabled ? "checked" : ""} />
+      </label>` : ""}
+      <label style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
+        <span><strong>Kunci Otomatis Saat Idle (15 Menit)</strong><br><span class="hint">Otomatis mengunci layar Kilat jika tidak dipakai 15 menit</span></span>
+        <input type="checkbox" id="stIdleLock" ${idleLockEnabled ? "checked" : ""} />
+      </label>
       <div style="display:flex;justify-content:space-between;align-items:center">
         <span><strong>Notifikasi Windows</strong><br><span class="hint">Toast native untuk pesan baru &amp; Gentle Ping</span></span>
         <button class="secondary" id="stNotifBtn">${notifState === "granted" ? "Aktif" : "Aktifkan"}</button>
@@ -813,10 +888,24 @@ async function openSettingsModal() {
       f.click();
     };
     card.querySelector("#stResetPin").onclick = () => {
-      const p = prompt("PIN baru (kosongkan untuk menonaktifkan):");
-      if (p === null) return;
-      if (p.trim().length >= 4) { localStorage.setItem("kilat_app_pin", p.trim()); toast("PIN diperbarui"); }
-      else { localStorage.removeItem("kilat_app_pin"); toast("PIN dinonaktifkan"); }
+      openPinModal({
+        title: "Atur PIN App Lock",
+        subtitle: "Isi PIN baru (4-8 digit), atau biarkan kosong untuk menonaktifkan PIN.",
+        confirmLabel: "Simpan PIN",
+        allowEmpty: true,
+        onSubmit: val => {
+          if (val.length >= 4) { localStorage.setItem("kilat_app_pin", val); toast("PIN App Lock diperbarui"); }
+          else if (val.length === 0) { localStorage.removeItem("kilat_app_pin"); toast("PIN App Lock dinonaktifkan"); }
+          else { toast("PIN minimal 4 digit"); return false; }
+        }
+      });
+    };
+    const autoChk = card.querySelector("#stAutostart");
+    if (autoChk) autoChk.onchange = async () => {
+      try {
+        await api("/api/autostart", { method: "POST", body: JSON.stringify({ enabled: autoChk.checked }) });
+        toast(autoChk.checked ? "Auto-Start Windows aktif" : "Auto-Start Windows dimatikan");
+      } catch (e) { toast(e.message); autoChk.checked = !autoChk.checked; }
     };
     card.querySelector("#stLogoutWa").onclick = async () => {
       if (!confirm("Putuskan tautan WhatsApp dari perangkat ini?")) return;
@@ -826,6 +915,8 @@ async function openSettingsModal() {
     card.querySelector("#stSave").onclick = async () => {
       compressImages = card.querySelector("#stCompress").checked;
       localStorage.setItem("kilat_compress_img", compressImages ? "1" : "0");
+      idleLockEnabled = card.querySelector("#stIdleLock").checked;
+      localStorage.setItem("kilat_idle_lock", idleLockEnabled ? "1" : "0");
       try {
         await api("/api/settings", { method: "POST", body: JSON.stringify({
           ghost_mode: card.querySelector("#stGhost").checked,
@@ -1151,9 +1242,17 @@ async function selectChat(jid, title, isGroup) {
     </div></div>`;
     document.getElementById("unlockSingleBtn").onclick = () => {
       const saved = localStorage.getItem("kilat_app_pin");
-      if (!saved || prompt("Masukkan PIN App Lock:") === saved) {
-        unlockedChats.add(jid); selectChat(jid, title, isGroup);
-      } else { toast("PIN salah!"); }
+      if (!saved) { unlockedChats.add(jid); selectChat(jid, title, isGroup); return; }
+      openPinModal({
+        title: "Buka Chat Terkunci",
+        subtitle: `Masukkan PIN App Lock untuk membuka "${title}".`,
+        confirmLabel: "Buka",
+        onSubmit: (val, setErr) => {
+          if (val === saved) { unlockedChats.add(jid); selectChat(jid, title, isGroup); return true; }
+          setErr("PIN salah! Coba lagi.");
+          return false;
+        }
+      });
     };
     return;
   }
@@ -1173,7 +1272,8 @@ async function selectChat(jid, title, isGroup) {
         </div>
       </div>
       <div class="head-actions">
-        ${!activeIsGroup ? `<button class="ghost-icon" id="voiceCallBtn" title="Panggilan Suara"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>` : ""}
+        ${!activeIsGroup ? `<button class="ghost-icon" id="voiceCallBtn" title="Panggilan Suara"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
+        <button class="ghost-icon" id="videoCallBtn" title="Panggilan Video (1-on-1)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg></button>` : ""}
         <button class="ghost-icon" id="moreChatBtn" title="Menu percakapan">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="15.5" cy="12" r="1" fill="currentColor"/></svg>
         </button>
@@ -1218,7 +1318,9 @@ async function selectChat(jid, title, isGroup) {
 
   const moreBtn = document.getElementById("moreChatBtn");
   const vcBtn = document.getElementById("voiceCallBtn");
-  if (vcBtn) vcBtn.onclick = () => startVoiceCall(jid, title);
+  if (vcBtn) vcBtn.onclick = () => startVoiceCall(jid, title, false);
+  const vidBtn = document.getElementById("videoCallBtn");
+  if (vidBtn) vidBtn.onclick = () => startVoiceCall(jid, title, true);
   moreBtn.onclick = e => {
     const r = e.currentTarget.getBoundingClientRect();
     const cur = chats.find(c => c.jid === jid) || {};
@@ -2365,14 +2467,27 @@ function stopRingtone() {
   if (callRingTimer) { clearInterval(callRingTimer); callRingTimer = null; }
 }
 
+const SVG_VID_ON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`;
+const SVG_VID_OFF = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+let callVideoStream = null;
+let callVideoEnc = null;
+let callVideoDec = null;
+let callVideoLoopTimer = null;
+let callVideoOutRunning = false;
+let callVideoFrameIdx = 0;
+
 function renderCallOverlay() {
   const ov = document.getElementById("callOverlay");
   if (!ov) return;
   if (!callState.active && !callState.incomingId) {
-    ov.style.display = "none"; return;
+    ov.style.display = "none";
+    ov.classList.remove("video-mode");
+    return;
   }
   ov.style.display = "flex";
+  ov.classList.toggle("video-mode", !!(callState.active && callState.isVideo && callState.phase === "connected"));
   const av = document.getElementById("callAvatar");
+  av.style.display = (callState.active && callState.isVideo && callState.phase === "connected") ? "none" : "flex";
   av.style.background = avatarColor(callState.peer || "K");
   av.textContent = initials(callState.peer || "K");
   document.getElementById("callName").textContent = callState.peer || "Panggilan WhatsApp";
@@ -2380,25 +2495,147 @@ function renderCallOverlay() {
   const act = document.getElementById("callActions");
 
   if (!callState.active && callState.incomingId) {
-    st.textContent = "Panggilan suara masuk...";
+    st.textContent = callState.incomingIsVideo ? "Panggilan video masuk..." : "Panggilan suara masuk...";
     act.innerHTML = `<button class="call-btn hangup" id="cbReject" title="Tolak">${SVG_PHONE_OFF}</button>
-                     <button class="call-btn accept" id="cbAccept" title="Angkat">${SVG_PHONE_ON}</button>`;
+                     <button class="call-btn accept" id="cbAcceptAudio" title="Angkat Suara">${SVG_PHONE_ON}</button>
+                     ${callState.incomingIsVideo ? `<button class="call-btn video-acc" id="cbAcceptVideo" title="Angkat Video">${SVG_VID_ON}</button>` : ""}`;
     act.querySelector("#cbReject").onclick = rejectIncomingCall;
-    act.querySelector("#cbAccept").onclick = acceptIncomingCall;
+    act.querySelector("#cbAcceptAudio").onclick = () => acceptIncomingCall(false);
+    const avBtn = act.querySelector("#cbAcceptVideo");
+    if (avBtn) avBtn.onclick = () => acceptIncomingCall(true);
     return;
   }
   if (callState.phase === "connected" && callState.connectedAt > 0) {
     const secs = Math.max(0, Math.floor((Date.now() - callState.connectedAt) / 1000));
-    st.textContent = String(Math.floor(secs / 60)).padStart(2,"0") + ":" + String(secs % 60).padStart(2,"0");
+    st.textContent = (callState.isVideo ? "Video · " : "") + String(Math.floor(secs / 60)).padStart(2,"0") + ":" + String(secs % 60).padStart(2,"0");
   } else if (callState.phase === "connecting") {
-    st.textContent = "Menghubungkan...";
+    st.textContent = callState.isVideo ? "Menghubungkan video..." : "Menghubungkan...";
   } else {
-    st.textContent = "Memanggil...";
+    st.textContent = callState.isVideo ? "Memanggil video..." : "Memanggil...";
   }
   act.innerHTML = `<button class="call-btn mute ${callState.muted ? "active" : ""}" id="cbMute" title="${callState.muted ? "Nyalakan mic" : "Bisukan mic"}">${callState.muted ? SVG_MIC_OFF : SVG_MIC}</button>
+                   <button class="call-btn mute ${!callState.isVideo ? "" : "active"}" id="cbVideo" title="${callState.isVideo ? "Matikan kamera" : "Nyalakan kamera"}">${callState.isVideo ? SVG_VID_ON : SVG_VID_OFF}</button>
                    <button class="call-btn hangup" id="cbHangup" title="Tutup panggilan">${SVG_PHONE_OFF}</button>`;
   act.querySelector("#cbMute").onclick = toggleCallMute;
+  act.querySelector("#cbVideo").onclick = toggleCallVideo;
   act.querySelector("#cbHangup").onclick = hangupVoiceCall;
+}
+
+async function startCallVideoBridge() {
+  stopCallVideoBridge();
+  if (!("VideoEncoder" in window) || !("VideoDecoder" in window)) {
+    toast("Browser tidak mendukung WebCodecs H.264 — lanjut panggilan suara");
+    return;
+  }
+  try {
+    callVideoStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15 } } });
+    const lv = document.getElementById("callLocalVideo");
+    if (lv) { lv.srcObject = callVideoStream; await lv.play().catch(() => {}); }
+
+    // 1. Hardware H.264 Annex-B Encoder (local webcam -> /api/call/video-in)
+    callVideoFrameIdx = 0;
+    callVideoEnc = new VideoEncoder({
+      output: chunk => {
+        if (!callState.active || !callState.isVideo) return;
+        const buf = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(buf);
+        fetch("/api/call/video-in", {
+          method: "POST",
+          headers: { "X-Kilat-Token": TOKEN, "Content-Type": "application/octet-stream" },
+          body: buf
+        }).catch(() => {});
+      },
+      error: () => {}
+    });
+    callVideoEnc.configure({
+      codec: "avc1.42001f",
+      width: 480,
+      height: 360,
+      bitrate: 450_000,
+      framerate: 15,
+      latencyMode: "realtime",
+      avc: { format: "annexb" }
+    });
+    callVideoLoopTimer = setInterval(() => {
+      if (!callState.active || !callState.isVideo || !callVideoEnc || callVideoEnc.state !== "configured" || !lv || lv.readyState < 2) return;
+      if (callVideoEnc.encodeQueueSize > 3) return;
+      try {
+        const frame = new VideoFrame(lv, { timestamp: performance.now() * 1000 });
+        callVideoEnc.encode(frame, { keyFrame: (callVideoFrameIdx % 30) === 0 });
+        frame.close();
+        callVideoFrameIdx++;
+      } catch (_) {}
+    }, 66);
+
+    // 2. Hardware H.264 Annex-B Decoder (/api/call/video-out -> remote <canvas>)
+    const canvas = document.getElementById("callRemoteCanvas");
+    const ctx = canvas ? canvas.getContext("2d") : null;
+    callVideoDec = new VideoDecoder({
+      output: frame => {
+        if (ctx && canvas) {
+          if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+            canvas.width = frame.displayWidth || 640;
+            canvas.height = frame.displayHeight || 400;
+          }
+          ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        }
+        frame.close();
+      },
+      error: () => {}
+    });
+    callVideoDec.configure({ codec: "avc1.42001f", optimizeForLatency: true });
+    let sawKeyframe = false;
+    callVideoOutRunning = true;
+    (async () => {
+      while (callVideoOutRunning && callState.active && callState.isVideo && callVideoDec) {
+        try {
+          const res = await fetch("/api/call/video-out", { headers: { "X-Kilat-Token": TOKEN } });
+          if (!res.ok) { await new Promise(r => setTimeout(r, 60)); continue; }
+          const buf = await res.arrayBuffer();
+          if (buf.byteLength < 5 || !callVideoOutRunning || !callVideoDec) continue;
+          const bytes = new Uint8Array(buf);
+          // Detect Annex-B IDR (NAL type 5) or SPS (NAL type 7) for keyframe
+          let isKey = false;
+          for (let i = 0; i + 4 < bytes.length; i++) {
+            if (bytes[i] === 0 && bytes[i+1] === 0 && ((bytes[i+2] === 1 && ((bytes[i+3] & 0x1f) === 5 || (bytes[i+3] & 0x1f) === 7)) || (bytes[i+2] === 0 && bytes[i+3] === 1 && ((bytes[i+4] & 0x1f) === 5 || (bytes[i+4] & 0x1f) === 7)))) {
+              isKey = true; break;
+            }
+          }
+          if (!sawKeyframe && !isKey) continue;
+          if (isKey) sawKeyframe = true;
+          callVideoDec.decode(new EncodedVideoChunk({ type: isKey ? "key" : "delta", timestamp: performance.now() * 1000, data: bytes }));
+        } catch (_) {
+          await new Promise(r => setTimeout(r, 60));
+        }
+      }
+    })();
+  } catch (e) {
+    toast("Izin kamera gagal: " + e.message);
+  }
+}
+
+function stopCallVideoBridge() {
+  callVideoOutRunning = false;
+  if (callVideoLoopTimer) { clearInterval(callVideoLoopTimer); callVideoLoopTimer = null; }
+  if (callVideoEnc) { try { callVideoEnc.close(); } catch (_) {} callVideoEnc = null; }
+  if (callVideoDec) { try { callVideoDec.close(); } catch (_) {} callVideoDec = null; }
+  if (callVideoStream) { callVideoStream.getTracks().forEach(t => t.stop()); callVideoStream = null; }
+  const lv = document.getElementById("callLocalVideo");
+  if (lv) lv.srcObject = null;
+}
+
+async function toggleCallVideo() {
+  if (!callState.active) return;
+  const next = !callState.isVideo;
+  callState.isVideo = next;
+  renderCallOverlay();
+  try {
+    await api("/api/call/video-toggle", { method: "POST", body: JSON.stringify({ enabled: next }) });
+    if (next && callState.phase === "connected") startCallVideoBridge();
+    else if (!next) stopCallVideoBridge();
+  } catch (e) {
+    toast("Gagal ubah kamera: " + e.message);
+  }
 }
 
 async function startCallAudioBridge() {
@@ -2474,9 +2711,10 @@ function stopCallAudioBridge() {
 function cleanupCallUI(message) {
   stopRingtone();
   stopCallAudioBridge();
+  stopCallVideoBridge();
   if (callPollTimer) { clearInterval(callPollTimer); callPollTimer = null; }
   if (callTickTimer) { clearInterval(callTickTimer); callTickTimer = null; }
-  callState = { active: false, incomingId: null, peer: "", phase: "idle", muted: false, connectedAt: 0 };
+  callState = { active: false, incomingId: null, incomingIsVideo: false, isVideo: false, peer: "", phase: "idle", muted: false, connectedAt: 0 };
   renderCallOverlay();
   if (message) toast(message);
 }
@@ -2495,6 +2733,7 @@ function startCallPolling() {
         stopRingtone();
         callState.connectedAt = Date.now();
         startCallAudioBridge();
+        if (callState.isVideo) startCallVideoBridge();
       } else if (callState.phase === "ended" || callState.phase === "idle") {
         cleanupCallUI(st.last_error || "Panggilan berakhir");
         return;
@@ -2504,28 +2743,29 @@ function startCallPolling() {
   }, 500);
 }
 
-async function startVoiceCall(jid, title) {
+async function startVoiceCall(jid, title, isVideo = false) {
   if (callState.active) return;
-  callState = { active: true, incomingId: null, peer: title, phase: "ringing", muted: false, connectedAt: 0 };
+  callState = { active: true, incomingId: null, incomingIsVideo: false, isVideo: !!isVideo, peer: title, phase: "ringing", muted: false, connectedAt: 0 };
   renderCallOverlay();
   startRingtone(false);
   try {
-    await api("/api/call/start", { method: "POST", body: JSON.stringify({ jid }) });
+    await api("/api/call/start", { method: "POST", body: JSON.stringify({ jid, is_video: !!isVideo }) });
     startCallPolling();
   } catch (e) {
     cleanupCallUI("Gagal memanggil: " + e.message);
   }
 }
 
-async function acceptIncomingCall() {
+async function acceptIncomingCall(withVideo = false) {
   stopRingtone();
   callState.active = true;
   callState.incomingId = null;
+  callState.isVideo = !!withVideo;
   callState.phase = "connecting";
   callState.connectedAt = 0;
   renderCallOverlay();
   try {
-    await api("/api/call/accept", { method: "POST" });
+    await api("/api/call/accept", { method: "POST", body: JSON.stringify({ is_video: !!withVideo }) });
     startCallPolling();
   } catch (e) {
     cleanupCallUI("Gagal mengangkat: " + e.message);
@@ -2567,11 +2807,13 @@ function applyStatusSnapshot(s) {
   if (!callState.active) {
     if (s.incoming_call_id && s.incoming_call_id !== callState.incomingId) {
       callState.incomingId = s.incoming_call_id;
+      callState.incomingIsVideo = !!s.incoming_call_is_video;
       callState.peer = s.incoming_call_from || s.incoming_call_jid || "Panggilan Masuk";
       renderCallOverlay();
       startRingtone(true);
     } else if (!s.incoming_call_id && callState.incomingId) {
       callState.incomingId = null;
+      callState.incomingIsVideo = false;
       stopRingtone();
       renderCallOverlay();
     }
@@ -2623,8 +2865,25 @@ async function realtimeLoop() {
   }
 }
 
+async function checkAppUpdate() {
+  try {
+    const u = await api("/api/update-check");
+    if (u && u.update_available) {
+      const b = document.getElementById("updateBanner");
+      const t = document.getElementById("updateBannerText");
+      const a = document.getElementById("updateBannerLink");
+      if (b && t && a) {
+        t.textContent = `Pembaruan Kilat (${u.latest_tag}) tersedia`;
+        a.href = u.download_url || u.release_url;
+        b.style.display = "flex";
+      }
+    }
+  } catch (_) {}
+}
+
 renderHome();
 refreshAll().then(() => realtimeLoop());
+setTimeout(checkAppUpdate, 4000);
 </script>
 </body>
 </html>

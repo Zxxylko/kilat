@@ -6,9 +6,11 @@
 //! Serves an embedded offline macOS-parity UI strictly on `127.0.0.1:<ephemeral>` protected by a
 //! per-launch 256-bit constant-time session token, and opens a native borderless app window.
 
+mod win_tray;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -28,10 +30,26 @@ const EMBEDDED_ICON_ICO: &[u8] = include_bytes!("../assets/kilat.ico");
 const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 const MAX_THUMB_BYTES: usize = 512 * 1024;
 
+const BUILD_EPOCH_SECS: u64 = {
+    // Parsed from compile-time `KILAT_BUILD_EPOCH` emitted by build.rs
+    let bytes = env!("KILAT_BUILD_EPOCH").as_bytes();
+    let mut val = 0u64;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b >= b'0' && b <= b'9' {
+            val = val * 10 + (b - b'0') as u64;
+        }
+        i += 1;
+    }
+    val
+};
+
 struct AppState {
     client: Arc<KilatClient>,
     session_token: String,
     data_dir: PathBuf,
+    update_cache: OnceLock<UpdateCheckDto>,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -1249,6 +1267,7 @@ async fn api_call_state(
 #[derive(Deserialize)]
 struct CallStartReq {
     jid: String,
+    is_video: Option<bool>,
 }
 
 async fn api_call_start(
@@ -1259,27 +1278,36 @@ async fn api_call_start(
     if !verify_token(&headers, &st.session_token) {
         return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
     }
+    let is_video = req.is_video.unwrap_or(false);
     let client = st.client.clone();
-    let call_id = tokio::task::spawn_blocking(move || client.start_whatsapp_call(req.jid, false))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(serde_json::json!({ "call_id": call_id })))
+    let call_id =
+        tokio::task::spawn_blocking(move || client.start_whatsapp_call(req.jid, is_video))
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "call_id": call_id, "is_video": is_video })))
+}
+
+#[derive(Deserialize, Default)]
+struct CallAcceptReq {
+    is_video: Option<bool>,
 }
 
 async fn api_call_accept(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
+    body: Option<Json<CallAcceptReq>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     if !verify_token(&headers, &st.session_token) {
         return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
     }
+    let is_video = body.and_then(|b| b.0.is_video).unwrap_or(false);
     let client = st.client.clone();
-    let call_id = tokio::task::spawn_blocking(move || client.accept_whatsapp_call(false))
+    let call_id = tokio::task::spawn_blocking(move || client.accept_whatsapp_call(is_video))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(serde_json::json!({ "call_id": call_id })))
+    Ok(Json(serde_json::json!({ "call_id": call_id, "is_video": is_video })))
 }
 
 async fn api_call_reject(
@@ -1371,6 +1399,226 @@ async fn api_call_audio_in(
         st.client.push_call_audio_pcm(samples);
     }
     Ok(StatusCode::OK)
+}
+
+#[derive(Deserialize)]
+struct CallVideoToggleReq {
+    enabled: bool,
+}
+
+async fn api_call_video_toggle(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<CallVideoToggleReq>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    tokio::task::spawn_blocking(move || client.set_whatsapp_call_video_enabled(req.enabled))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn api_call_video_out(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let client = st.client.clone();
+    let bytes = tokio::task::spawn_blocking(move || client.pop_call_video_h264(80))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn api_call_video_in(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<StatusCode, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        st.client.push_call_video_h264(body.to_vec());
+    }
+    Ok(StatusCode::OK)
+}
+
+#[derive(Serialize)]
+struct AutostartDto {
+    supported: bool,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct AutostartReq {
+    enabled: bool,
+}
+
+async fn api_get_autostart(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<AutostartDto>, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(Json(AutostartDto {
+        supported: cfg!(target_os = "windows"),
+        enabled: win_tray::is_autostart_enabled(),
+    }))
+}
+
+async fn api_set_autostart(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<AutostartReq>,
+) -> Result<Json<AutostartDto>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let enabled = win_tray::set_autostart_enabled(req.enabled)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(AutostartDto {
+        supported: cfg!(target_os = "windows"),
+        enabled,
+    }))
+}
+
+#[derive(Serialize, Clone)]
+struct UpdateCheckDto {
+    update_available: bool,
+    latest_tag: String,
+    updated_at: String,
+    download_url: String,
+    release_url: String,
+}
+
+fn parse_iso8601_utc_epoch(s: &str) -> Option<u64> {
+    // Format: YYYY-MM-DDTHH:MM:SSZ
+    if s.len() < 19 {
+        return None;
+    }
+    let year: i64 = s.get(0..4)?.parse().ok()?;
+    let month: i64 = s.get(5..7)?.parse().ok()?;
+    let day: i64 = s.get(8..10)?.parse().ok()?;
+    let hour: i64 = s.get(11..13)?.parse().ok()?;
+    let min: i64 = s.get(14..16)?.parse().ok()?;
+    let sec: i64 = s.get(17..19)?.parse().ok()?;
+    // Howard Hinnant civil-from-days inverse
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    if days < 0 {
+        return None;
+    }
+    Some((days as u64) * 86400 + (hour as u64) * 3600 + (min as u64) * 60 + (sec as u64))
+}
+
+fn fetch_latest_github_release() -> UpdateCheckDto {
+    let fallback = UpdateCheckDto {
+        update_available: false,
+        latest_tag: env!("CARGO_PKG_VERSION").to_string(),
+        updated_at: String::new(),
+        download_url: "https://github.com/Zxxylko/kilat/releases/latest".into(),
+        release_url: "https://github.com/Zxxylko/kilat/releases/latest".into(),
+    };
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(6)))
+        .build()
+        .new_agent();
+    let Ok(mut resp) = agent
+        .get("https://api.github.com/repos/Zxxylko/kilat/releases/latest")
+        .header("User-Agent", "Kilat-Desktop")
+        .header("Accept", "application/vnd.github+json")
+        .call()
+    else {
+        return fallback;
+    };
+    let Ok(body) = resp.body_mut().read_to_string() else {
+        return fallback;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&body) else {
+        return fallback;
+    };
+    let tag = val
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("v1.0.0")
+        .to_string();
+    let release_url = val
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://github.com/Zxxylko/kilat/releases/latest")
+        .to_string();
+    let target_asset = if cfg!(target_os = "windows") {
+        "Kilat-Windows-x64.exe"
+    } else {
+        "Kilat-Linux-x64"
+    };
+    let mut download_url = release_url.clone();
+    let mut updated_at = val
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
+        for a in assets {
+            if a.get("name").and_then(|n| n.as_str()) == Some(target_asset) {
+                if let Some(dl) = a.get("browser_download_url").and_then(|u| u.as_str()) {
+                    download_url = dl.to_string();
+                }
+                if let Some(u) = a.get("updated_at").and_then(|u| u.as_str()) {
+                    updated_at = u.to_string();
+                }
+                break;
+            }
+        }
+    }
+    let remote_epoch = parse_iso8601_utc_epoch(&updated_at).unwrap_or(0);
+    // 15-minute grace window so a freshly compiled release doesn't self-notify
+    let update_available =
+        BUILD_EPOCH_SECS > 0 && remote_epoch > BUILD_EPOCH_SECS.saturating_add(900);
+    UpdateCheckDto {
+        update_available,
+        latest_tag: tag,
+        updated_at,
+        download_url,
+        release_url,
+    }
+}
+
+async fn api_update_check(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<UpdateCheckDto>, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if let Some(cached) = st.update_cache.get() {
+        return Ok(Json(cached.clone()));
+    }
+    let res = tokio::task::spawn_blocking(fetch_latest_github_release)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let _ = st.update_cache.set(res.clone());
+    Ok(Json(res))
 }
 
 #[derive(Serialize)]
@@ -1604,6 +1852,7 @@ async fn main() {
         client,
         session_token,
         data_dir,
+        update_cache: OnceLock::new(),
     });
 
     let app = Router::new()
@@ -1643,6 +1892,11 @@ async fn main() {
         .route("/api/call/mute", post(api_call_mute))
         .route("/api/call/audio-out", get(api_call_audio_out))
         .route("/api/call/audio-in", post(api_call_audio_in))
+        .route("/api/call/video-toggle", post(api_call_video_toggle))
+        .route("/api/call/video-out", get(api_call_video_out))
+        .route("/api/call/video-in", post(api_call_video_in))
+        .route("/api/autostart", get(api_get_autostart).post(api_set_autostart))
+        .route("/api/update-check", get(api_update_check))
         .route("/api/gdrive/status", get(api_gdrive_status))
         .route("/api/gdrive/config", post(api_gdrive_config))
         .route("/api/gdrive/connect", post(api_gdrive_connect))
@@ -1659,7 +1913,13 @@ async fn main() {
     let addr = listener.local_addr().expect("local addr");
     let url = format!("http://{addr}/");
     println!("Kilat Desktop berjalan lokal di {url}");
-    open_native_window(&url);
+    #[cfg(target_os = "windows")]
+    win_tray::spawn_tray(url.clone());
+
+    let start_in_tray = std::env::args().any(|a| a == "--tray");
+    if !start_in_tray {
+        open_native_window(&url);
+    }
 
     axum::serve(listener, app).await.expect("server error");
 }
