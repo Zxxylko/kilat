@@ -319,20 +319,32 @@ struct SharedMediaThumbnailTile: View {
         msg.mediaKind == "video" || msg.mediaKind == "ptv"
     }
 
+    private var isSticker: Bool {
+        msg.mediaKind == "sticker"
+    }
+
     var body: some View {
         Button {
             Task { await vm.openSharedMediaItem(msg) }
         } label: {
-            Color.primary.opacity(0.07)
+            (isSticker ? Color.clear : Color.primary.opacity(0.07))
                 .frame(width: size, height: size)
                 .overlay {
                     if let img = vm.galleryThumbnails[msg.id] ?? vm.imageThumbnails[msg.id] {
-                        Image(nsImage: img)
-                            .resizable()
-                            .scaledToFill()
-                            .allowsHitTesting(false)
+                        if isSticker {
+                            Image(nsImage: img)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(4)
+                                .allowsHitTesting(false)
+                        } else {
+                            Image(nsImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .allowsHitTesting(false)
+                        }
                     } else {
-                        Image(systemName: isVideo ? "video.fill" : (msg.mediaKind == "sticker" ? "face.smiling" : "photo"))
+                        Image(systemName: isVideo ? "video.fill" : (isSticker ? "face.smiling" : "photo"))
                             .font(.system(size: size * 0.24))
                             .foregroundStyle(.secondary)
                             .allowsHitTesting(false)
@@ -352,12 +364,14 @@ struct SharedMediaThumbnailTile: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                )
+                .clipShape(RoundedRectangle(cornerRadius: isSticker ? 0 : 8, style: .continuous))
+                .overlay {
+                    if !isSticker {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)

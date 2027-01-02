@@ -316,7 +316,7 @@ pub fn decrypt_and_unpack_backup(
     };
 
     let count = read_u32(&plain, &mut cur)?;
-    if count > 64 {
+    if count > 10_000 {
         return Err(KilatError::ValidationError {
             detail: "jumlah file backup tidak wajar".into(),
         });

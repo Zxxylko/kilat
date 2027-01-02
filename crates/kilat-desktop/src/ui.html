@@ -2115,13 +2115,16 @@ function renderTimeline(forceScroll = false) {
     if (isAutoPreview && !cached) fetchMediaPreview(activeJid, m.id);
     const hasImgUrl = typeof cached === "string" && cached.startsWith("blob:");
     const hasStream = cached && typeof cached === "object" && cached.url;
-    const isBorderless = ((isImg && hasImgUrl) || (isVid && hasStream) || isKilat) && !raw.trim() && !m.deleted_original_body;
+    const isSticker = kind === "sticker";
+    const defaultMediaCaption = /^(?:📷\s*Foto|Foto|🎬\s*Video|Video|Video Note|🏷️?\s*Stiker|Stiker|Sticker)$/i.test(raw.trim());
+    const effectiveRaw = (isSticker || ((isImg || isVid) && defaultMediaCaption)) ? "" : raw;
+    const isBorderless = ((isSticker && hasImgUrl) || (isImg && hasImgUrl && !effectiveRaw.trim()) || (isVid && hasStream && !effectiveRaw.trim()) || isKilat) && !m.deleted_original_body;
     let mediaHtml = "";
     if (isImg) {
       mediaHtml = hasImgUrl
-        ? `<div class="media-box"><img class="${kind === "sticker" ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" /><a class="media-dl" href="${cached}" download="${esc(m.media_file_name || "kilat-media.jpg")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
-        : (cached === "err" ? `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600">${kind === "sticker" ? "Stiker" : "Foto"}</div><div class="hint">Klik muat ulang</div></div></div>`
-                            : `<div class="media-skel ${kind === "sticker" ? "sticker" : ""}">${kind === "sticker" ? "Stiker" : "Memuat foto..."}</div>`);
+        ? `<div class="media-box"><img class="${isSticker ? "media-sticker" : "media-img"}" src="${cached}" data-zoom="${cached}" alt="Media" />${isSticker ? "" : `<a class="media-dl" href="${cached}" download="${esc(m.media_file_name || "kilat-media.jpg")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a>`}</div>`
+        : (cached === "err" ? `<div class="doc-card" data-open-media="${idx}"><div class="doc-ico">${SVG_FILE}</div><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600">${isSticker ? "Stiker" : "Foto"}</div><div class="hint">Klik muat ulang</div></div></div>`
+                            : `<div class="media-skel ${isSticker ? "sticker" : ""}">${isSticker ? "Stiker" : "Memuat foto..."}</div>`);
     } else if (isVid) {
       mediaHtml = hasStream
         ? `<div class="media-box"><video class="media-video ${kind === "video_note" ? "note" : ""}" src="${cached.url}" controls playsinline preload="metadata"></video><a class="media-dl" href="${cached.url}" download="${esc(m.media_file_name || "kilat-video.mp4")}" title="Unduh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></a></div>`
@@ -2150,7 +2153,7 @@ function renderTimeline(forceScroll = false) {
     const senderHtml = activeIsGroup && !m.is_from_me && !isGrouped && m.sender_name ? `<div style="font-size:11px;font-weight:600;color:${avatarColor(m.sender_name)};margin-bottom:2px">${esc(m.sender_name)}</div>` : "";
     const quoteHtml = m.quoted_text ? `<div class="quote-box"><strong>${esc(m.quoted_sender || "Balasan")}</strong><div>${esc(m.quoted_text.slice(0,90))}</div></div>` : "";
     const delHtml = m.deleted_original_body ? `<div style="font-size:10px;color:var(--amber);font-weight:600;margin-bottom:2px">Anti-Delete Vault</div>` : "";
-    const bodyHtml = raw.trim() ? `<div class="msg-inline"><span class="msg-text">${formatBodyHtml(raw)}</span>${tsHtml}</div>` : tsHtml;
+    const bodyHtml = effectiveRaw.trim() ? `<div class="msg-inline"><span class="msg-text">${formatBodyHtml(effectiveRaw)}</span>${tsHtml}</div>` : tsHtml;
     const innerContent = isKilat
       ? renderKilatTogetherCard(raw, m.is_from_me, fmtTime(m.timestamp))
       : senderHtml + quoteHtml + delHtml + mediaHtml + bodyHtml;

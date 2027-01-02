@@ -1768,6 +1768,7 @@ impl WhatsAppEngine {
         let chat_jid = self.store.canonical_jid(&target_jid.to_non_ad_string());
         let is_group = chat_jid.ends_with("@g.us");
         let byte_len = bytes.len() as i64;
+        let cached_bytes = bytes.clone();
 
         let client = self.active_client().await?;
         let uploaded = client
@@ -1864,6 +1865,9 @@ impl WhatsAppEngine {
             media_proto: Some(proto_bytes),
             ..Default::default()
         })?;
+        // Persist sent image/video/file in the local AES-256-GCM media cache so it is
+        // immediately available in Shared Media and included in Google Drive E2EE backups.
+        crate::gdrive_backup::save_cached_media(&self.data_dir, &chat_jid, &msg_id, &cached_bytes);
         self.bump_change("messages", Some(chat_jid.clone()));
 
         self.store
@@ -2013,6 +2017,39 @@ impl WhatsAppEngine {
                 files.insert(name.to_string(), bytes);
             }
         }
+        // Include locally cached/sent AES-256-GCM media files (newest first, up to 200 MB cap)
+        let cache_dir = self.data_dir.join("media_cache");
+        if let Ok(entries) = std::fs::read_dir(&cache_dir) {
+            let mut media_entries: Vec<(String, std::path::PathBuf, std::time::SystemTime)> =
+                entries
+                    .flatten()
+                    .filter_map(|e| {
+                        let p = e.path();
+                        if p.extension().and_then(|x| x.to_str()) != Some("enc") {
+                            return None;
+                        }
+                        let fname = p.file_name()?.to_str()?.to_string();
+                        let mtime = e
+                            .metadata()
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .unwrap_or(std::time::UNIX_EPOCH);
+                        Some((fname, p, mtime))
+                    })
+                    .collect();
+            media_entries.sort_by(|a, b| b.2.cmp(&a.2));
+            let mut media_total: usize = 0;
+            const MAX_BACKUP_MEDIA_BYTES: usize = 200 * 1024 * 1024;
+            for (fname, path, _) in media_entries {
+                if let Ok(bytes) = std::fs::read(&path) {
+                    if media_total.saturating_add(bytes.len()) > MAX_BACKUP_MEDIA_BYTES {
+                        continue;
+                    }
+                    media_total = media_total.saturating_add(bytes.len());
+                    files.insert(format!("media_cache/{fname}"), bytes);
+                }
+            }
+        }
         if files.is_empty() {
             return Err(KilatError::ValidationError {
                 detail: "Belum ada database lokal untuk dibackup.".into(),
@@ -2047,7 +2084,7 @@ impl WhatsAppEngine {
         let archive =
             crate::gdrive_backup::download_backup_from_gdrive(&client_id, &client_secret, &refresh)?;
         let files = crate::gdrive_backup::decrypt_and_unpack_backup(&archive, password)?;
-        let mut restored = 0usize;
+        let mut restored_db = 0usize;
         for name in ["wa_messages.db", "wa_signal.db"] {
             if let Some(bytes) = files.get(name) {
                 let dest = self.data_dir.join(name);
@@ -2060,11 +2097,31 @@ impl WhatsAppEngine {
                 std::fs::rename(&tmp, &dest).map_err(|e| KilatError::StorageError {
                     detail: format!("gagal mengganti {name}: {e}"),
                 })?;
-                restored += 1;
+                restored_db += 1;
+            }
+        }
+        let mut restored_media = 0usize;
+        let cache_dir = self.data_dir.join("media_cache");
+        for (key, bytes) in &files {
+            if let Some(fname) = key.strip_prefix("media_cache/") {
+                let valid = fname.ends_with(".enc")
+                    && !fname.contains('/')
+                    && !fname.contains('\\')
+                    && !fname.contains("..")
+                    && fname.len() > 4
+                    && fname[..fname.len() - 4]
+                        .chars()
+                        .all(|c| c.is_ascii_hexdigit());
+                if valid {
+                    let _ = std::fs::create_dir_all(&cache_dir);
+                    if std::fs::write(cache_dir.join(fname), bytes).is_ok() {
+                        restored_media += 1;
+                    }
+                }
             }
         }
         Ok(format!(
-            "Berhasil memulihkan {restored} database terenkripsi dari Google Drive. Silakan buka ulang Kilat."
+            "Berhasil memulihkan {restored_db} database & {restored_media} media terenkripsi dari Google Drive. Silakan buka ulang Kilat."
         ))
     }
 

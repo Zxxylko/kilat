@@ -831,6 +831,9 @@ private struct MessageBubbleView: View {
               message.quotedText == nil else {
             return false
         }
+        if kind == "sticker" {
+            return true
+        }
         let trimmed = message.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty
             || trimmed == "Foto"
@@ -839,6 +842,7 @@ private struct MessageBubbleView: View {
             || trimmed == "🎬 Video"
             || trimmed == "Video Note"
             || trimmed == "Stiker"
+            || trimmed == "🏷️ Stiker"
             || trimmed == "Sticker"
     }
 
@@ -1083,18 +1087,25 @@ private struct MessageBubbleView: View {
                 let fitted = adaptiveImageSize(for: img, isSticker: isSticker)
                 ZStack {
                     Button(action: isVideo ? onPlayVideo : onOpenImage) {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: isVideoNote ? .fill : .fit)
-                            .frame(
-                                width: isVideoNote ? 190 : fitted.width,
-                                height: isVideoNote ? 190 : fitted.height
-                            )
-                            .clipShape(
-                                isVideoNote
-                                    ? AnyShape(Circle())
-                                    : AnyShape(RoundedRectangle(cornerRadius: isSticker ? 6 : 10, style: .continuous))
-                            )
+                        if isSticker {
+                            Image(nsImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: fitted.width, height: fitted.height)
+                        } else {
+                            Image(nsImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: isVideoNote ? .fill : .fit)
+                                .frame(
+                                    width: isVideoNote ? 190 : fitted.width,
+                                    height: isVideoNote ? 190 : fitted.height
+                                )
+                                .clipShape(
+                                    isVideoNote
+                                        ? AnyShape(Circle())
+                                        : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                )
+                        }
                     }
                     .buttonStyle(.plain)
                     .help(isVideo ? "Klik untuk memutar video di dalam Kilat" : "Klik untuk memperbesar gambar")
