@@ -11,7 +11,6 @@ struct ConversationDetailView: View {
 
     @FocusState private var isComposerFocused: Bool
     @FocusState private var isSearchFieldFocused: Bool
-    @State private var sendBounceTrigger = 0
 
     private static let quickReactionEmojis = ["👍", "❤️", "😂", "😮", "🙏", "😢"]
 
@@ -727,7 +726,6 @@ struct ConversationDetailView: View {
                         .animation(.easeOut(duration: 0.16), value: isComposerFocused)
                 )
                 .onSubmit {
-                    sendBounceTrigger += 1
                     Task { await vm.submitComposer() }
                 }
 
@@ -758,13 +756,12 @@ struct ConversationDetailView: View {
                 .help("Jadwalkan kirim pesan otomatis")
 
                 Button {
-                    sendBounceTrigger += 1
                     Task { await vm.submitComposer() }
                 } label: {
                     Image(systemName: vm.editingMessage != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill")
                         .font(.system(size: 24))
                         .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
-                        .symbolEffect(.bounce, value: sendBounceTrigger)
+                        .symbolEffect(.bounce, value: vm.messages.count)
                         .scaleEffect(canSend ? 1.0 : 0.92)
                         .animation(.spring(response: 0.24, dampingFraction: 0.72), value: canSend)
                 }

@@ -6,7 +6,6 @@ struct SidebarView: View {
     @ObservedObject var vm: KilatViewModel
     @ObservedObject var lockManager: AppLockManager
     @Namespace private var filterPillNS
-    @State private var syncBounceCount = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -245,12 +244,11 @@ struct SidebarView: View {
                 .help("Pengaturan Fitur Unik, API & Webhook (⌘,)")
 
                 Button {
-                    syncBounceCount += 1
                     Task { await vm.syncNow() }
                 } label: {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 12))
-                        .symbolEffect(.bounce, value: syncBounceCount)
+                        .symbolEffect(.bounce, value: vm.waSnapshot.phase)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
