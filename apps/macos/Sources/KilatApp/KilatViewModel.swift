@@ -981,7 +981,7 @@ final class KilatViewModel: ObservableObject {
         lightboxTitle = msg.mediaFileName ?? "Foto WhatsApp"
         lightboxOcrText = nil
         lightboxQrPayloads = []
-        if let cached = imageThumbnails[msg.id] {
+        if let cached = imageThumbnails[msg.id] ?? galleryThumbnails[msg.id] {
             lightboxImage = cached
         }
         guard let actor = backend, !isAppLocked else { return }
@@ -1390,8 +1390,8 @@ final class KilatViewModel: ObservableObject {
         galleryErrorText = nil
         if isSharedMediaSheetPresented {
             if isVideo {
-                isSharedMediaSheetPresented = false
-                try? await Task.sleep(nanoseconds: 220_000_000)
+                closeSharedMediaGallery()
+                try? await Task.sleep(nanoseconds: 180_000_000)
                 await openInAppVideoPlayer(for: msg)
                 return
             }
@@ -1419,6 +1419,13 @@ final class KilatViewModel: ObservableObject {
         } else {
             if isVideo {
                 await openInAppVideoPlayer(for: msg)
+            } else if let chat = selectedChat {
+                let seedThumb = galleryThumbnails[msg.id] ?? imageThumbnails[msg.id]
+                openSharedMediaGallery(for: chat)
+                if let seedThumb {
+                    galleryThumbnails[msg.id] = seedThumb
+                }
+                await openSharedMediaItem(msg)
             } else {
                 await openImageLightbox(for: msg)
             }

@@ -257,6 +257,7 @@ struct ContactInspectorView: View {
                     .controlSize(.small)
                 }
             }
+            .zIndex(5)
 
             if sharedMediaMessages.isEmpty {
                 Text("Belum ada media atau file di percakapan ini.")
@@ -322,44 +323,47 @@ struct SharedMediaThumbnailTile: View {
         Button {
             Task { await vm.openSharedMediaItem(msg) }
         } label: {
-            ZStack {
-                if let img = vm.galleryThumbnails[msg.id] ?? vm.imageThumbnails[msg.id] {
-                    Image(nsImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size, height: size)
-                        .clipped()
-                } else {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.07))
-                        .frame(width: size, height: size)
-                        .overlay(
-                            Image(systemName: isVideo ? "video.fill" : (msg.mediaKind == "sticker" ? "face.smiling" : "photo"))
-                                .font(.system(size: size * 0.24))
-                                .foregroundStyle(.secondary)
-                        )
+            Color.primary.opacity(0.07)
+                .frame(width: size, height: size)
+                .overlay {
+                    if let img = vm.galleryThumbnails[msg.id] ?? vm.imageThumbnails[msg.id] {
+                        Image(nsImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .allowsHitTesting(false)
+                    } else {
+                        Image(systemName: isVideo ? "video.fill" : (msg.mediaKind == "sticker" ? "face.smiling" : "photo"))
+                            .font(.system(size: size * 0.24))
+                            .foregroundStyle(.secondary)
+                            .allowsHitTesting(false)
+                    }
                 }
-
-                if isVideo {
-                    Circle()
-                        .fill(Color.black.opacity(0.55))
-                        .frame(width: 28, height: 28)
-                        .overlay(
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white)
-                                .offset(x: 1)
-                        )
+                .overlay {
+                    if isVideo {
+                        Circle()
+                            .fill(Color.black.opacity(0.55))
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .offset(x: 1)
+                            )
+                            .allowsHitTesting(false)
+                    }
                 }
-            }
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        .frame(width: size, height: size)
+        .clipped()
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .task(id: msg.id) {
             await vm.loadGalleryThumbnailIfNeeded(for: msg, maxPixelSize: size <= 90 ? 180 : 240)
         }
@@ -687,6 +691,7 @@ struct SharedMediaGallerySheet: View {
                         Spacer()
                     }
                 }
+                .zIndex(100)
             }
         }
         .frame(width: 680, height: 520)
