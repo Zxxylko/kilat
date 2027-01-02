@@ -1621,6 +1621,148 @@ async fn api_update_check(
     Ok(Json(res))
 }
 
+#[derive(Deserialize)]
+struct LocalBackupExportReq {
+    password: String,
+}
+
+async fn api_local_backup_export(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<LocalBackupExportReq>,
+) -> Result<Response, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let data_dir = st.data_dir.clone();
+    let password = req.password;
+    let archive = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let mut files = std::collections::BTreeMap::new();
+        for name in ["wa_messages.db", "wa_signal.db"] {
+            let p = data_dir.join(name);
+            if let Ok(bytes) = std::fs::read(&p) {
+                files.insert(name.to_string(), bytes);
+            }
+        }
+        let cache_dir = data_dir.join("media_cache");
+        if let Ok(entries) = std::fs::read_dir(&cache_dir) {
+            let mut media_entries: Vec<(String, PathBuf, std::time::SystemTime)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    if p.extension().and_then(|x| x.to_str()) != Some("enc") {
+                        return None;
+                    }
+                    let fname = p.file_name()?.to_str()?.to_string();
+                    let mtime = e
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .unwrap_or(std::time::UNIX_EPOCH);
+                    Some((fname, p, mtime))
+                })
+                .collect();
+            media_entries.sort_by(|a, b| b.2.cmp(&a.2));
+            let mut media_total: usize = 0;
+            const MAX_LOCAL_MEDIA_BYTES: usize = 200 * 1024 * 1024;
+            for (fname, path, _) in media_entries {
+                if let Ok(bytes) = std::fs::read(&path) {
+                    if media_total.saturating_add(bytes.len()) > MAX_LOCAL_MEDIA_BYTES {
+                        continue;
+                    }
+                    media_total = media_total.saturating_add(bytes.len());
+                    files.insert(format!("media_cache/{fname}"), bytes);
+                }
+            }
+        }
+        if files.is_empty() {
+            return Err("Belum ada data lokal untuk diekspor.".into());
+        }
+        kilat_core::gdrive_backup::pack_and_encrypt_backup(&files, &password)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"kilat-backup.kilatbackup\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        archive,
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct LocalBackupImportReq {
+    password: String,
+    data_b64: String,
+}
+
+async fn api_local_backup_import(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<LocalBackupImportReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let archive = decode_base64_simple(&req.data_b64)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("file tidak valid: {e}")))?;
+    let data_dir = st.data_dir.clone();
+    let password = req.password;
+    let msg = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let files = kilat_core::gdrive_backup::decrypt_and_unpack_backup(&archive, &password)
+            .map_err(|e| e.to_string())?;
+        let mut restored_db = 0usize;
+        for name in ["wa_messages.db", "wa_signal.db"] {
+            if let Some(bytes) = files.get(name) {
+                let dest = data_dir.join(name);
+                let tmp = data_dir.join(format!("{name}.restore"));
+                std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+                let _ = std::fs::remove_file(data_dir.join(format!("{name}-wal")));
+                let _ = std::fs::remove_file(data_dir.join(format!("{name}-shm")));
+                std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+                restored_db += 1;
+            }
+        }
+        let mut restored_media = 0usize;
+        let cache_dir = data_dir.join("media_cache");
+        for (key, bytes) in &files {
+            if let Some(fname) = key.strip_prefix("media_cache/") {
+                let valid = fname.ends_with(".enc")
+                    && !fname.contains('/')
+                    && !fname.contains('\\')
+                    && !fname.contains("..")
+                    && fname.len() > 4
+                    && fname[..fname.len() - 4]
+                        .chars()
+                        .all(|c| c.is_ascii_hexdigit());
+                if valid {
+                    let _ = std::fs::create_dir_all(&cache_dir);
+                    if std::fs::write(cache_dir.join(fname), bytes).is_ok() {
+                        restored_media += 1;
+                    }
+                }
+            }
+        }
+        Ok(format!(
+            "Berhasil memulihkan {restored_db} database & {restored_media} media terenkripsi. Silakan buka ulang Kilat."
+        ))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    Ok(Json(serde_json::json!({ "message": msg })))
+}
+
 #[derive(Serialize)]
 struct GDriveCombinedDto {
     configured: bool,
@@ -1897,6 +2039,8 @@ async fn main() {
         .route("/api/call/video-in", post(api_call_video_in))
         .route("/api/autostart", get(api_get_autostart).post(api_set_autostart))
         .route("/api/update-check", get(api_update_check))
+        .route("/api/backup/export", post(api_local_backup_export))
+        .route("/api/backup/import", post(api_local_backup_import))
         .route("/api/gdrive/status", get(api_gdrive_status))
         .route("/api/gdrive/config", post(api_gdrive_config))
         .route("/api/gdrive/connect", post(api_gdrive_connect))

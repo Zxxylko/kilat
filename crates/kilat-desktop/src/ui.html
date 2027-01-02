@@ -348,7 +348,7 @@
   <div id="callStatus" class="hint" style="font-variant-numeric:tabular-nums">Memanggil...</div>
   <div id="callActions" class="call-actions"></div>
 </div>
-<input type="file" id="hiddenFileInput" style="display:none" />
+<input type="file" id="hiddenFileInput" multiple style="display:none" />
 
 <script>
 const TOKEN = "__KILAT_SESSION_TOKEN__";
@@ -631,7 +631,8 @@ document.getElementById("composeMenuBtn").addEventListener("click", e => {
     { label: "Chat WhatsApp Baru (Ctrl+N)", onClick: openNewChatModal },
     { label: "Command Palette & FTS5 (Ctrl+K)", onClick: openCommandPalette },
     { label: "Safe Vault Suite", onClick: openVault },
-    { label: "Alat & Produktivitas", onClick: openToolsModal }
+    { label: "Alat & Produktivitas", onClick: openToolsModal },
+    { label: "Konversi & Kompres File Offline", onClick: openFileConverterModal }
   ]);
 });
 
@@ -802,6 +803,8 @@ async function openSettingsModal() {
       </label>
       <input id="stWebhook" class="field-inp" value="${esc(s.webhook_url)}" placeholder="Webhook URL HTTPS (opsional)" />
       <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="secondary" id="stExportBackup">Ekspor .kilatbackup</button>
+        <button class="secondary" id="stImportBackup">Impor .kilatbackup</button>
         <button class="secondary" id="stExportPrefs">Ekspor Title &amp; Snippet</button>
         <button class="secondary" id="stImportPrefs">Impor Preferensi</button>
         <button class="secondary" id="stResetPin">Ubah PIN</button>
@@ -864,6 +867,58 @@ async function openSettingsModal() {
       localStorage.setItem("kilat_notif", notifEnabled ? "1" : "0");
       toast(notifEnabled ? "Notifikasi Windows aktif!" : "Izin notifikasi ditolak");
       openSettingsModal();
+    };
+    card.querySelector("#stExportBackup").onclick = () => {
+      openPinModal({
+        title: "Ekspor Backup Lokal (.kilatbackup)",
+        subtitle: "Buat password enkripsi AES-256-GCM (min. 6 karakter) untuk file backup lokal Anda.",
+        confirmLabel: "Ekspor",
+        onSubmit: async (pw, setErr) => {
+          if (pw.length < 6) { setErr("Password minimal 6 karakter."); return false; }
+          toast("Membuat arsip terenkripsi...");
+          try {
+            const r = await fetch("/api/backup/export", {
+              method: "POST",
+              headers: { "X-Kilat-Token": TOKEN, "Content-Type": "application/json" },
+              body: JSON.stringify({ password: pw })
+            });
+            if (!r.ok) { toast(await r.text()); return; }
+            const blob = await r.blob();
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = "kilat-backup-" + new Date().toISOString().slice(0,10) + ".kilatbackup";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            toast("Backup lokal terenkripsi berhasil diunduh!");
+          } catch (e) { toast(e.message); }
+        }
+      });
+    };
+    card.querySelector("#stImportBackup").onclick = () => {
+      const f = document.createElement("input");
+      f.type = "file"; f.accept = ".kilatbackup,application/octet-stream";
+      f.onchange = async () => {
+        const file = f.files[0]; if (!file) return;
+        const buf = await file.arrayBuffer();
+        let bin = "";
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+        const b64 = btoa(bin);
+        openPinModal({
+          title: "Impor Backup Lokal (.kilatbackup)",
+          subtitle: `Masukkan password untuk memulihkan "${file.name}". Data lokal saat ini akan diganti.`,
+          confirmLabel: "Pulihkan",
+          onSubmit: async (pw, setErr) => {
+            if (pw.length < 6) { setErr("Password minimal 6 karakter."); return false; }
+            toast("Memulihkan backup terenkripsi...");
+            try {
+              const res = await api("/api/backup/import", { method: "POST", body: JSON.stringify({ password: pw, data_b64: b64 }) });
+              toast(res.message || "Restore berhasil! Silakan buka ulang Kilat.");
+            } catch (e) { toast(e.message); }
+          }
+        });
+      };
+      f.click();
     };
     card.querySelector("#stExportPrefs").onclick = () => {
       const payload = JSON.stringify({ contactTitles, snippets, version: 1 }, null, 2);
@@ -1370,8 +1425,8 @@ async function selectChat(jid, title, isGroup) {
   mainEl.ondrop = async e => {
     e.preventDefault();
     const ov = document.getElementById("dropOverlay"); if (ov) ov.style.display = "none";
-    const file = e.dataTransfer?.files?.[0];
-    if (file) await uploadFile(file);
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length) openSendFilesPreview(files);
   };
 
   const mi = document.getElementById("msgInput");
@@ -1379,8 +1434,8 @@ async function selectChat(jid, title, isGroup) {
   const autoResize = () => { mi.style.height = "auto"; mi.style.height = Math.min(112, mi.scrollHeight) + "px"; };
   mi.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); } };
   mi.onpaste = async e => {
-    const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith("image/"));
-    if (item) { const f = item.getAsFile(); if (f) { e.preventDefault(); await uploadFile(f); } }
+    const imgs = Array.from(e.clipboardData?.items || []).filter(i => i.type.startsWith("image/")).map(i => i.getAsFile()).filter(Boolean);
+    if (imgs.length) { e.preventDefault(); openSendFilesPreview(imgs); }
   };
   mi.oninput = () => { autoResize(); sb.classList.toggle("ready", mi.value.trim().length > 0); updateSnippetPopup(mi.value); };
   const tlEl = document.getElementById("timeline");
@@ -1464,26 +1519,75 @@ async function toggleVoiceRecorder() {
   }
 }
 
-async function uploadFile(file) {
+async function uploadFile(file, customCaption) {
   if (!file || !activeJid) return;
   file = await maybeCompressImage(file);
   if (file.size > 25 * 1024 * 1024) { toast("Ukuran file maksimal 25 MB"); return; }
-  toast("Mengirim " + file.name + "...");
+  toast("Mengirim " + (file.name || "lampiran") + "...");
   const buf = await file.arrayBuffer();
   let bin = "";
   const bytes = new Uint8Array(buf);
   for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-  const caption = (document.getElementById("msgInput")?.value || "").trim();
+  const caption = customCaption !== undefined ? customCaption : (document.getElementById("msgInput")?.value || "").trim();
   try {
-    await api("/api/send-media", { method: "POST", body: JSON.stringify({ jid: activeJid, file_name: file.name || "gambar.png", mime_type: file.type || "application/octet-stream", data_b64: btoa(bin), caption }) });
-    if (document.getElementById("msgInput")) document.getElementById("msgInput").value = "";
+    await api("/api/send-media", { method: "POST", body: JSON.stringify({ jid: activeJid, file_name: file.name || "screenshot.png", mime_type: file.type || "application/octet-stream", data_b64: btoa(bin), caption }) });
+    if (customCaption === undefined && document.getElementById("msgInput")) document.getElementById("msgInput").value = "";
     toast("Terkirim!"); await loadMessages(); await refreshAll();
   } catch (err) { toast(err.message); }
 }
 
+function openSendFilesPreview(initialFiles) {
+  if (!activeJid || !initialFiles.length) return;
+  let queue = initialFiles.slice(0, 10);
+  const urls = [];
+  const initCaption = (document.getElementById("msgInput")?.value || "").trim();
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0;font-size:15px">Kirim Lampiran (${queue.length})</h3>
+      <button class="link-btn" id="pvClose">Batal</button>
+    </div>
+    <div id="pvGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:260px;overflow-y:auto;margin-bottom:10px"></div>
+    <input id="pvCaption" class="field-inp" value="${esc(initCaption)}" placeholder="Tambah keterangan / caption (opsional)..." />
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+      <button class="secondary" id="pvCancel">Batal</button>
+      <button class="primary" id="pvSend">Kirim (${queue.length})</button>
+    </div>`, card => {
+    const cleanup = () => { urls.forEach(u => URL.revokeObjectURL(u)); closeModal(); };
+    const draw = () => {
+      const grid = card.querySelector("#pvGrid");
+      const sendBtn = card.querySelector("#pvSend");
+      card.querySelector("h3").textContent = `Kirim Lampiran (${queue.length})`;
+      sendBtn.textContent = `Kirim (${queue.length})`;
+      sendBtn.disabled = queue.length === 0;
+      grid.innerHTML = queue.map((f, i) => {
+        if (f.type.startsWith("image/")) {
+          const u = URL.createObjectURL(f); urls.push(u);
+          return `<div style="position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--divider);background:#111;aspect-ratio:1/1"><img src="${u}" style="width:100%;height:100%;object-fit:cover;display:block" /><button data-rm="${i}" style="position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,.72);color:#fff;cursor:pointer;font-size:12px;line-height:20px;padding:0">×</button><div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.62);color:#fff;font-size:10px;padding:2px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name || "screenshot.png")} · ${fmtBytes(f.size)}</div></div>`;
+        }
+        return `<div style="position:relative;border-radius:10px;border:1px solid var(--divider);background:var(--surface);padding:10px;display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:92px"><button data-rm="${i}" style="position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,.5);color:#fff;cursor:pointer;font-size:12px;line-height:20px;padding:0">×</button><div style="font-size:12px;font-weight:600;word-break:break-all">${esc(f.name || "file")}</div><div class="hint">${fmtBytes(f.size)}</div></div>`;
+      }).join("");
+      grid.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { queue.splice(Number(b.getAttribute("data-rm")), 1); if (!queue.length) cleanup(); else draw(); });
+    };
+    draw();
+    card.querySelector("#pvClose").onclick = cleanup;
+    card.querySelector("#pvCancel").onclick = cleanup;
+    const doSend = async () => {
+      const cap = (card.querySelector("#pvCaption").value || "").trim();
+      const toSend = queue.slice();
+      if (document.getElementById("msgInput")) document.getElementById("msgInput").value = "";
+      cleanup();
+      for (let i = 0; i < toSend.length; i++) {
+        await uploadFile(toSend[i], i === 0 ? cap : "");
+      }
+    };
+    card.querySelector("#pvSend").onclick = doSend;
+    card.querySelector("#pvCaption").addEventListener("keydown", e => { if (e.key === "Enter") doSend(); });
+    setTimeout(() => card.querySelector("#pvCaption").focus(), 30);
+  });
+}
+
 document.getElementById("hiddenFileInput").onchange = async e => {
-  const file = e.target.files[0]; e.target.value = "";
-  await uploadFile(file);
+  const files = Array.from(e.target.files || []); e.target.value = "";
+  if (files.length) openSendFilesPreview(files);
 };
 
 function updateSnippetPopup(val) {
@@ -1954,12 +2058,171 @@ async function openSharedMediaGallery(jid, title) {
   }, { wide: true });
 }
 
+function buildSimplePdfFromJpegs(pages) {
+  // Pure JS PDF 1.4 builder embedding JPEG streams directly (zero external deps, 100% offline)
+  const enc = s => new TextEncoder().encode(s);
+  const chunks = [];
+  const offsets = [0];
+  let len = 0;
+  const push = u8 => { chunks.push(u8); len += u8.length; };
+  const addObj = parts => {
+    offsets.push(len);
+    const id = offsets.length - 1;
+    push(enc(`${id} 0 obj\n`));
+    for (const p of parts) push(typeof p === "string" ? enc(p) : p);
+    push(enc("\nendobj\n"));
+    return id;
+  };
+  push(enc("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n"));
+  const pageIds = [];
+  const catalogIdPlaceholder = 1;
+  const pagesIdPlaceholder = 2;
+  // Reserve 1 (Catalog) and 2 (Pages) after building children? Build sequentially with known IDs:
+  // Actually compute IDs cleanly: obj 1 = Catalog, obj 2 = Pages, then for each page: img, content, page.
+  const pageObjIds = pages.map((_, i) => 3 + i * 3 + 2);
+  addObj([`<< /Type /Catalog /Pages 2 0 R >>`]);
+  addObj([`<< /Type /Pages /Kids [${pageObjIds.map(id => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`]);
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    const imgId = addObj([
+      `<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.length} >>\nstream\n`,
+      p.jpg,
+      `\nendstream`
+    ]);
+    const contentStr = `q\n${p.w} 0 0 ${p.h} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contId = addObj([`<< /Length ${contentStr.length} >>\nstream\n${contentStr}endstream`]);
+    addObj([`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.w} ${p.h}] /Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${contId} 0 R >>`]);
+  }
+  const xrefPos = len;
+  let xref = `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) xref += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  xref += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  push(enc(xref));
+  return new Blob(chunks, { type: "application/pdf" });
+}
+
+function openFileConverterModal() {
+  let picked = [];
+  let resultBlob = null;
+  let resultName = "";
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0;font-size:15px">Konversi &amp; Kompres File Offline</h3>
+      <button class="link-btn" onclick="closeModal()">Tutup</button>
+    </div>
+    <div class="hint" style="margin-bottom:10px">100% lokal di perangkat Anda (tanpa upload ke server luar).</div>
+    <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px">
+      <input type="file" id="cvFiles" accept="image/*" multiple class="field-inp" />
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="flex:1;min-width:130px">Format output:
+          <select id="cvFmt" class="field-inp" style="margin-top:4px">
+            <option value="image/jpeg">JPG (Kompres Ringan)</option>
+            <option value="image/webp">WebP (Super Ringan)</option>
+            <option value="image/png">PNG (Lossless)</option>
+            <option value="application/pdf">Gabung jadi PDF</option>
+          </select>
+        </label>
+        <label style="flex:1;min-width:120px">Resolusi maks:
+          <select id="cvMax" class="field-inp" style="margin-top:4px">
+            <option value="1600">1600 px</option>
+            <option value="1280">1280 px</option>
+            <option value="800">800 px (Kecil)</option>
+            <option value="0">Asli</option>
+          </select>
+        </label>
+      </div>
+      <label style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <span>Kualitas (<strong id="cvQVal">80%</strong>)</span>
+        <input id="cvQual" type="range" min="40" max="95" value="80" style="flex:1" />
+      </label>
+      <div id="cvInfo" class="hint" style="min-height:18px">Pilih 1 atau beberapa gambar untuk dikonversi / dikompres.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+        <button class="primary" id="cvRun">Proses Offline</button>
+        <button class="secondary" id="cvDl" style="display:none">Unduh Hasil</button>
+        ${activeJid ? `<button class="primary" id="cvSend" style="display:none">Kirim ke Chat Aktif</button>` : ""}
+      </div>
+    </div>`, card => {
+    const info = card.querySelector("#cvInfo");
+    const dlBtn = card.querySelector("#cvDl");
+    const sendBtn = card.querySelector("#cvSend");
+    card.querySelector("#cvQual").oninput = e => { card.querySelector("#cvQVal").textContent = e.target.value + "%"; };
+    card.querySelector("#cvFiles").onchange = e => {
+      picked = Array.from(e.target.files || []);
+      const total = picked.reduce((a, f) => a + f.size, 0);
+      info.textContent = picked.length ? `${picked.length} gambar dipilih (${fmtBytes(total)})` : "Belum ada file dipilih.";
+      dlBtn.style.display = "none"; if (sendBtn) sendBtn.style.display = "none";
+    };
+    const renderImgToBlob = (file, mime, maxDim, qual) => new Promise((resolve, reject) => {
+      const img = new Image();
+      const u = URL.createObjectURL(file);
+      img.onload = () => {
+        let w = img.width, h = img.height;
+        if (maxDim > 0 && (w > maxDim || h > maxDim)) {
+          const r = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * r); h = Math.round(h * r);
+        }
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const ctx = c.getContext("2d");
+        if (mime === "image/jpeg") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); }
+        ctx.drawImage(img, 0, 0, w, h);
+        c.toBlob(b => { URL.revokeObjectURL(u); b ? resolve({ blob: b, w, h }) : reject(new Error("konversi gagal")); }, mime, qual);
+      };
+      img.onerror = () => { URL.revokeObjectURL(u); reject(new Error("gambar tidak valid")); };
+      img.src = u;
+    });
+    card.querySelector("#cvRun").onclick = async () => {
+      if (!picked.length) { toast("Pilih gambar terlebih dahulu"); return; }
+      const fmt = card.querySelector("#cvFmt").value;
+      const maxDim = Number(card.querySelector("#cvMax").value || 0);
+      const qual = Number(card.querySelector("#cvQual").value || 80) / 100;
+      const origTotal = picked.reduce((a, f) => a + f.size, 0);
+      info.textContent = "Memproses secara offline...";
+      try {
+        if (fmt === "application/pdf") {
+          const pages = [];
+          for (const f of picked) {
+            const { blob, w, h } = await renderImgToBlob(f, "image/jpeg", maxDim || 1600, qual);
+            pages.push({ jpg: new Uint8Array(await blob.arrayBuffer()), w, h });
+          }
+          resultBlob = buildSimplePdfFromJpegs(pages);
+          resultName = "kilat-dokumen-" + Date.now() + ".pdf";
+        } else {
+          const { blob } = await renderImgToBlob(picked[0], fmt, maxDim, qual);
+          resultBlob = blob;
+          const ext = fmt === "image/webp" ? "webp" : (fmt === "image/png" ? "png" : "jpg");
+          const base = (picked[0].name || "gambar").replace(/\.[^.]+$/, "");
+          resultName = `${base}-kilat.${ext}`;
+        }
+        const savedPct = origTotal > 0 ? Math.round((1 - resultBlob.size / origTotal) * 100) : 0;
+        info.innerHTML = `<span style="color:var(--green)">Selesai!</span> <strong>${esc(resultName)}</strong> (${fmtBytes(resultBlob.size)}${savedPct > 0 ? `, hemat ${savedPct}%` : ""})`;
+        dlBtn.style.display = "inline-flex";
+        if (sendBtn) sendBtn.style.display = "inline-flex";
+      } catch (e) { info.textContent = "Gagal: " + e.message; }
+    };
+    dlBtn.onclick = () => {
+      if (!resultBlob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(resultBlob); a.download = resultName; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    if (sendBtn) sendBtn.onclick = async () => {
+      if (!resultBlob || !activeJid) return;
+      const f = new File([resultBlob], resultName, { type: resultBlob.type });
+      closeModal();
+      await uploadFile(f, "");
+    };
+  });
+}
+
 async function openToolsModal() {
   const data = await api("/api/tools");
   const titleMap = Object.fromEntries(chats.map(c => [c.jid, c.title]));
   openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <h3 style="margin:0;font-size:15px">Alat &amp; Produktivitas</h3>
-      <button class="link-btn" onclick="closeModal()">Tutup</button>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="secondary" onclick="openFileConverterModal()">Konversi File</button>
+        <button class="link-btn" onclick="closeModal()">Tutup</button>
+      </div>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
       <div><strong>Radar Janji (${data.promises.length})</strong>
