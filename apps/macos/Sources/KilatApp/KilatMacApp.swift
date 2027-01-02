@@ -221,6 +221,9 @@ private struct RootContainerView: View {
             .onChange(of: vm.isReadyForMainChat) { _, ready in
                 lockManager.canAutoLockSession = ready
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                vm.trimMemoryForBackground()
+            }
     }
 
     @ViewBuilder

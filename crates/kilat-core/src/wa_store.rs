@@ -246,6 +246,7 @@ impl WaStore {
             PRAGMA cache_size = -1024;
             PRAGMA auto_vacuum = INCREMENTAL;
             PRAGMA secure_delete = ON;
+            PRAGMA optimize;
 
             CREATE TABLE IF NOT EXISTS wa_chats (
                 jid           TEXT PRIMARY KEY,

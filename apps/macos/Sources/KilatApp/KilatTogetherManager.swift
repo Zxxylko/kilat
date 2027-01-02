@@ -190,7 +190,6 @@ struct KilatTogetherCardView: View {
     let isFromMe: Bool
     let timeText: String
     let onTapSnapAccept: () -> Void
-    var onTapNobarJoin: ((String?) -> Void)? = nil
 
     private var parsedParts: [String] {
         let trimmed = rawBody.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -285,38 +284,7 @@ struct KilatTogetherCardView: View {
                 .padding(.vertical, 5)
                 .background(Capsule().fill(Color.accentColor.opacity(0.12)))
             } else {
-                let vidId = (act == "LOAD" && parts.count > 2) ? parts[2] : nil
-                let titleTxt = act == "LOAD" ? (parts.count > 3 && !parts[3].isEmpty ? parts[3] : "Nonton Bareng")
-                    : (act == "PLAY" ? "Putar bareng" : (act == "PAUSE" ? "Dijeda bersama" : "Sinkronisasi Nobar"))
-                let subTxt = act == "LOAD" ? "Klik Gabung saat panggilan aktif"
-                    : (parts.count > 2 ? "Posisi \(NobarManager.fmt(Int(parts[2]) ?? 0)) · \(timeText)" : timeText)
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.accentColor.opacity(0.16))
-                            .frame(width: 30, height: 30)
-                        Image(systemName: "tv.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(titleTxt)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .lineLimit(1)
-                        Text(subTxt)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("Gabung") {
-                        onTapNobarJoin?(vidId)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.10)))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.75))
+                cardPill(icon: "tv.fill", tint: .accentColor, title: "Mode Nobar", subtitle: timeText)
             }
         default:
             cardPill(icon: "bolt.fill", tint: .accentColor, title: "Kilat Sync", subtitle: nil)

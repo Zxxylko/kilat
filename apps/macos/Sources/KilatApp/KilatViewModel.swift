@@ -53,7 +53,6 @@ final class KilatViewModel: ObservableObject {
     @Published private(set) var typingByChat: [String: String] = [:]
     @Published var dismissedCallId: String?
     let callManager = CallManager()
-    let nobarManager = NobarManager()
 
     // Unique Features & Local API / Webhook Settings
     @Published var isSettingsSheetPresented: Bool = false
@@ -1014,8 +1013,18 @@ final class KilatViewModel: ObservableObject {
             imageThumbnailOrder.append(messageId)
         }
         imageThumbnails[messageId] = image
-        let cap = isSharedMediaSheetPresented ? 60 : 24
+        let cap = isSharedMediaSheetPresented ? 36 : 16
         while imageThumbnailOrder.count > cap {
+            let oldest = imageThumbnailOrder.removeFirst()
+            imageThumbnails.removeValue(forKey: oldest)
+        }
+    }
+
+    func trimMemoryForBackground() {
+        if !isSharedMediaSheetPresented {
+            galleryThumbnails.removeAll(keepingCapacity: false)
+        }
+        while imageThumbnailOrder.count > 8 {
             let oldest = imageThumbnailOrder.removeFirst()
             imageThumbnails.removeValue(forKey: oldest)
         }
@@ -2296,24 +2305,13 @@ final class KilatViewModel: ObservableObject {
             togetherDataByChat[chatJid] = d
             KilatTogetherStore.save(togetherDataByChat)
         }
-        if let lastNobar = messages.last(where: { $0.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[KILAT:NOBAR|") }) {
+        if let lastNobar = messages.last(where: { $0.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[KILAT:NOBAR|REACT|") }) {
             let b = lastNobar.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
             let inner = String(b.dropFirst(7).dropLast(1))
             let parts = inner.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            let peerTitle = chats.first(where: { $0.jid == chatJid })?.title ?? lastNobar.senderName
-            if lastNobar.bodyText.contains("|REACT|") {
-                if !lastNobar.isFromMe, parts.count > 2, lastNobar.id != lastAppliedNobarReactionId {
-                    lastAppliedNobarReactionId = lastNobar.id
-                    callManager.pushFloatingReaction(parts[2])
-                }
-            } else {
-                nobarManager.applyRemoteMessage(
-                    msgId: lastNobar.id,
-                    chatJid: chatJid,
-                    peerName: peerTitle,
-                    parts: parts,
-                    isFromMe: lastNobar.isFromMe
-                )
+            if !lastNobar.isFromMe, parts.count > 2, lastNobar.id != lastAppliedNobarReactionId {
+                lastAppliedNobarReactionId = lastNobar.id
+                callManager.pushFloatingReaction(parts[2])
             }
         }
     }
@@ -2354,16 +2352,6 @@ final class KilatViewModel: ObservableObject {
         Task { @MainActor [weak self] in
             await self?.sendRawProtocolToken(chatJid: jid, token: "[KILAT:NOBAR|REACT|\(emoji)]")
         }
-    }
-
-    func openNobar(for chat: WaChat? = nil, initialVideoId: String? = nil) {
-        guard let target = chat ?? selectedChat else { return }
-        nobarManager.onSendToken = { [weak self] jid, token in
-            Task { @MainActor [weak self] in
-                await self?.sendRawProtocolToken(chatJid: jid, token: token)
-            }
-        }
-        nobarManager.open(chatJid: target.jid, peerName: target.title, initialVideoId: initialVideoId)
     }
 
     private func sendRawProtocolToken(chatJid: String, token: String) async {
@@ -2559,7 +2547,7 @@ final class KilatViewModel: ObservableObject {
     }
 
     private func notifyIncomingMessages(count: Int) {
-        guard !NSApplication.shared.isActive else { return }
+        guard !NSApplication.shared.isActive, !callManager.isInCall else { return }
         let redact = isAppLocked || hideNotificationPreview
         let bodyText = redact
             ? "\(count) pesan baru diterima"

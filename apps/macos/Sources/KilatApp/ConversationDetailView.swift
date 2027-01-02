@@ -412,7 +412,6 @@ struct ConversationDetailView: View {
                             onOpenImage: { Task { await vm.openImageLightbox(for: msg) } },
                             onPlayVideo: { Task { await vm.openInAppVideoPlayer(for: msg) } },
                             onAcceptSnap: { vm.isLiveSnapSheetPresented = true },
-                            onJoinNobar: { vidId in vm.openNobar(for: chat, initialVideoId: vidId) },
                             onDownloadMedia: { Task { await vm.saveMediaToDisk(message: msg) } },
                             onReact: { emoji in Task { await vm.sendReaction(to: msg, emoji: emoji) } }
                         )
@@ -823,7 +822,6 @@ private struct MessageBubbleView: View {
     let onOpenImage: () -> Void
     let onPlayVideo: () -> Void
     let onAcceptSnap: () -> Void
-    let onJoinNobar: (String?) -> Void
     let onDownloadMedia: () -> Void
     let onReact: (String) -> Void
 
@@ -863,8 +861,7 @@ private struct MessageBubbleView: View {
                         rawBody: message.bodyText,
                         isFromMe: message.isFromMe,
                         timeText: KilatTheme.formatTimeOfDay(epochMs: message.timestamp),
-                        onTapSnapAccept: onAcceptSnap,
-                        onTapNobarJoin: onJoinNobar
+                        onTapSnapAccept: onAcceptSnap
                     )
                     .textSelection(.disabled)
                 } else {
