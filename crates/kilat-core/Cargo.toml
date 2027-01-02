@@ -24,7 +24,6 @@ self-hosted = [
     "dep:openmls_basic_credential",
     "dep:openmls_traits",
     "dep:tls_codec",
-    "dep:aes-gcm",
     "dep:ed25519-dalek",
     "dep:argon2",
     "dep:reqwest",
@@ -46,6 +45,7 @@ futures-util.workspace = true
 hmac = "0.12"
 sha2.workspace = true
 subtle = "2.6"
+aes-gcm.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -68,7 +68,6 @@ openmls_memory_storage = { workspace = true, optional = true }
 openmls_basic_credential = { workspace = true, optional = true }
 openmls_traits = { workspace = true, optional = true }
 tls_codec = { workspace = true, optional = true }
-aes-gcm = { workspace = true, optional = true }
 ed25519-dalek = { workspace = true, optional = true }
 argon2 = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }

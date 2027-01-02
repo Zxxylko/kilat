@@ -27,6 +27,8 @@ extension MessageRevision: @unchecked Sendable {}
 extension VaultItem: @unchecked Sendable {}
 extension LinkXRayReport: @unchecked Sendable {}
 extension AttachmentXRayReport: @unchecked Sendable {}
+extension GDriveBackupStatus: @unchecked Sendable {}
+extension MediaCacheStats: @unchecked Sendable {}
 
 extension KilatError {
     var userFacingMessage: String {
@@ -535,6 +537,49 @@ final class KilatBackendActor: Sendable {
 
     func pruneVaultOlderThan(days: Int64) async -> UInt32 {
         (try? await runAction { try $0.pruneVaultOlderThan(days: days) }) ?? 0
+    }
+
+    func getMediaCacheStats() async -> MediaCacheStats {
+        (try? await runAction { $0.getMediaCacheStats() })
+            ?? MediaCacheStats(fileCount: 0, totalBytes: 0, maxBytes: 1_073_741_824)
+    }
+
+    func clearMediaCache() async throws {
+        try await runAction { try $0.clearMediaCache() }
+    }
+
+    func getGDriveStatus() async -> GDriveBackupStatus {
+        (try? await runAction { $0.getGdriveStatus() })
+            ?? GDriveBackupStatus(configured: false, connected: false, clientId: "", accountEmail: "", lastBackupAtMs: 0, lastBackupSize: 0)
+    }
+
+    func configureGDriveOAuth(clientId: String, clientSecret: String) async throws {
+        try await runAction { try $0.configureGdriveOauth(clientId: clientId, clientSecret: clientSecret) }
+    }
+
+    func connectGDriveOAuth() async throws -> GDriveBackupStatus {
+        let c = self.client
+        return try await withCheckedThrowingContinuation { continuation in
+            mediaQueue.async {
+                do {
+                    continuation.resume(returning: try c.connectGdriveOauth())
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func disconnectGDrive() async throws {
+        try await runAction { try $0.disconnectGdrive() }
+    }
+
+    func backupToGDrive(password: String) async throws -> GDriveBackupStatus {
+        try await runAction { try $0.backupToGdrive(password: password) }
+    }
+
+    func restoreFromGDrive(password: String) async throws -> String {
+        try await runAction { try $0.restoreFromGdrive(password: password) }
     }
 }
 

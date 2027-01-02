@@ -14,6 +14,7 @@ pub mod crypto;
 pub mod cyber_dossier;
 pub mod cyber_shield;
 pub mod error;
+pub mod gdrive_backup;
 pub mod keychain;
 #[cfg(feature = "self-hosted")]
 pub mod network;
@@ -674,6 +675,51 @@ impl KilatClient {
 
     pub fn prune_vault_older_than(&self, days: i64) -> Result<u32, KilatError> {
         self.wa.prune_vault_older_than(days)
+    }
+
+    // ------------------------------------------------------------------------
+    // Local Encrypted Media Cache + Google Drive OAuth2 E2EE Backup (UniFFI)
+    // ------------------------------------------------------------------------
+
+    pub fn get_media_cache_stats(&self) -> crate::gdrive_backup::MediaCacheStats {
+        self.wa.get_media_cache_stats()
+    }
+
+    pub fn clear_media_cache(&self) -> Result<(), KilatError> {
+        self.wa.clear_media_cache()
+    }
+
+    pub fn get_gdrive_status(&self) -> crate::gdrive_backup::GDriveBackupStatus {
+        self.wa.get_gdrive_status()
+    }
+
+    pub fn configure_gdrive_oauth(
+        &self,
+        client_id: String,
+        client_secret: String,
+    ) -> Result<(), KilatError> {
+        self.wa.configure_gdrive_oauth(&client_id, &client_secret)
+    }
+
+    pub fn connect_gdrive_oauth(
+        &self,
+    ) -> Result<crate::gdrive_backup::GDriveBackupStatus, KilatError> {
+        self.wa.connect_gdrive_oauth()
+    }
+
+    pub fn disconnect_gdrive(&self) -> Result<(), KilatError> {
+        self.wa.disconnect_gdrive()
+    }
+
+    pub fn backup_to_gdrive(
+        &self,
+        password: String,
+    ) -> Result<crate::gdrive_backup::GDriveBackupStatus, KilatError> {
+        self.wa.backup_to_gdrive(&password)
+    }
+
+    pub fn restore_from_gdrive(&self, password: String) -> Result<String, KilatError> {
+        self.wa.restore_from_gdrive(&password)
     }
 }
 

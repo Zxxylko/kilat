@@ -92,28 +92,107 @@ struct BackupSheet: View {
                     .buttonStyle(.borderless)
             }
 
-            Text("Ekspor database chat, Api Streak, catatan memori, Lingkaran Dalam, dan Brankas Bukti ke 1 file terenkripsi AES-256-GCM. Simpan di iCloud Drive atau flashdisk — 100% gratis (Rp 0).")
+            Text("Ekspor database chat, Api Streak, catatan memori, Lingkaran Dalam, dan Brankas Bukti secara terenkripsi AES-256-GCM ke Google Drive pribadi atau file lokal — 100% gratis (Rp 0).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            SecureField("Password backup (min. 6 karakter)", text: $vm.backupPassword)
-                .textFieldStyle(.roundedBorder)
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Google Drive (OAuth2 E2EE)", systemImage: "icloud.and.arrow.up")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Text(vm.gdriveStatus.connected ? (vm.gdriveStatus.accountEmail.isEmpty ? "Terhubung" : vm.gdriveStatus.accountEmail) : "Belum terhubung")
+                        .font(.caption)
+                        .foregroundStyle(vm.gdriveStatus.connected ? .green : .secondary)
+                }
+
+                if !vm.gdriveStatus.connected {
+                    TextField("Google OAuth Client ID (Desktop App)", text: $vm.gdriveClientIdDraft)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Google OAuth Client Secret (opsional)", text: $vm.gdriveClientSecretDraft)
+                        .textFieldStyle(.roundedBorder)
+                    Button {
+                        Task { await vm.connectGDrive() }
+                    } label: {
+                        Label(vm.isGDriveBusy ? "Menunggu login..." : "Hubungkan Google Drive", systemImage: "person.badge.key")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(vm.isGDriveBusy || vm.gdriveClientIdDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } else {
+                    if vm.gdriveStatus.lastBackupAtMs > 0 {
+                        Text("Backup terakhir: \(KilatTheme.formatRelativeTimestamp(epochMs: vm.gdriveStatus.lastBackupAtMs)) · \(KilatTheme.formatByteCount(Int64(vm.gdriveStatus.lastBackupSize)))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    SecureField("Password backup (min. 6 karakter)", text: $vm.backupPassword)
+                        .textFieldStyle(.roundedBorder)
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await vm.backupToGDrive() }
+                        } label: {
+                            Label("Backup ke Drive", systemImage: "arrow.up.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(vm.isGDriveBusy || vm.backupPassword.count < 6)
+
+                        Button {
+                            Task { await vm.restoreFromGDrive() }
+                        } label: {
+                            Label("Pulihkan Drive", systemImage: "arrow.down.circle")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(vm.isGDriveBusy || vm.backupPassword.count < 6)
+
+                        Spacer()
+
+                        Button("Putuskan", role: .destructive) {
+                            Task { await vm.disconnectGDrive() }
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Media Cache Terenkripsi Lokal")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("\(vm.mediaCacheStats.fileCount) file tersimpan permanen (\(KilatTheme.formatByteCount(Int64(vm.mediaCacheStats.totalBytes))))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Bersihkan") {
+                    Task { await vm.clearEncryptedMediaCache() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            Divider()
 
             HStack(spacing: 10) {
                 Button {
                     vm.exportEncryptedBackup()
                 } label: {
-                    Label("Ekspor Backup...", systemImage: "arrow.up.doc.fill")
+                    Label("Ekspor File Lokal...", systemImage: "arrow.up.doc")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(vm.backupPassword.count < 6)
 
                 Button {
                     vm.restoreEncryptedBackup()
                 } label: {
-                    Label("Pulihkan dari File...", systemImage: "arrow.down.doc")
+                    Label("Pulihkan File Lokal...", systemImage: "arrow.down.doc")
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(vm.backupPassword.count < 6)
             }
 
@@ -124,6 +203,9 @@ struct BackupSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 460)
+        .frame(width: 490)
+        .task {
+            await vm.refreshGDriveAndCacheStatus()
+        }
     }
 }

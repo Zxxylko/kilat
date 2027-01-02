@@ -666,6 +666,29 @@ impl WaStore {
 
     // ---------------------------------------------------------------- settings
 
+    pub fn get_setting(&self, key: &str) -> Option<String> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT value FROM wa_settings WHERE key = ?1",
+            params![key],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), KilatError> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO wa_settings(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(storage_err)?;
+        Ok(())
+    }
+
     pub fn load_settings(&self) -> WaFeatureSettings {
         let conn = self.lock();
         let get = |k: &str| -> Option<String> {

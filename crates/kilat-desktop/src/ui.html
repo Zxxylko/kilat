@@ -665,9 +665,10 @@ function tryUnlock() {
 document.getElementById("unlockPin").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
 
 async function openSettingsModal() {
-  const s = await api("/api/settings");
+  const [s, gd] = await Promise.all([api("/api/settings"), api("/api/gdrive/status")]);
   const curTheme = localStorage.getItem("kilat_theme") || "system";
   const notifState = ("Notification" in window) ? Notification.permission : "unsupported";
+  const lastBk = gd.last_backup_at_ms ? (new Date(gd.last_backup_at_ms).toLocaleString("id-ID") + " (" + fmtBytes(gd.last_backup_size) + ")") : "Belum pernah";
   openModal(`<h3 style="margin:0 0 12px">Pengaturan Kilat</h3>
     <div style="display:flex;flex-direction:column;gap:11px;font-size:12.5px">
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -683,6 +684,10 @@ async function openSettingsModal() {
         <span><strong>Notifikasi Windows</strong><br><span class="hint">Toast native untuk pesan baru &amp; Gentle Ping</span></span>
         <button class="secondary" id="stNotifBtn">${notifState === "granted" ? "Aktif" : "Aktifkan"}</button>
       </div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span><strong>Media Cache Terenkripsi</strong><br><span class="hint">${gd.cache_files} file tersimpan permanen (${fmtBytes(gd.cache_bytes) || "0 B"} / ${fmtBytes(gd.cache_max_bytes)})</span></span>
+        <button class="secondary" id="stClearCache">Bersihkan</button>
+      </div>
       <label style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
         <span><strong>Kompres Foto Otomatis</strong><br><span class="hint">Perkecil foto (maks 1600px) sebelum dikirim E2EE</span></span>
         <input type="checkbox" id="stCompress" ${compressImages ? "checked" : ""} />
@@ -695,6 +700,27 @@ async function openSettingsModal() {
         <span><strong>Anti-Delete Vault</strong><br><span class="hint">Simpan pesan &amp; media sebelum dihapus pengirim</span></span>
         <input type="checkbox" id="stAntiDel" ${s.anti_delete_enabled ? "checked" : ""} />
       </label>
+      <div class="ins-div"></div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Backup Google Drive (E2EE)</strong>
+          <span class="hint" style="color:${gd.connected ? "var(--green)" : "var(--muted)"}">${gd.connected ? ("Terhubung" + (gd.account_email ? ": " + esc(gd.account_email) : "")) : "Belum terhubung"}</span>
+        </div>
+        <div class="hint">Terenkripsi AES-256-GCM sebelum diunggah ke folder AppData tersembunyi Google Drive (Rp 0). Backup terakhir: ${esc(lastBk)}</div>
+        ${!gd.connected ? `
+          <input id="gdCid" class="field-inp" value="${esc(gd.client_id)}" placeholder="Google OAuth Client ID (Desktop App)" />
+          <input id="gdSec" class="field-inp" type="password" placeholder="Google OAuth Client Secret (opsional)" />
+          <button class="primary" id="gdConnect">Hubungkan Google Drive</button>
+        ` : `
+          <input id="gdPass" class="field-inp" type="password" placeholder="Password enkripsi backup (min. 6 karakter)" />
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="primary" id="gdBackup">Backup Sekarang</button>
+            <button class="secondary" id="gdRestore">Pulihkan</button>
+            <button class="secondary" id="gdDisconnect" style="color:var(--danger)">Putuskan Drive</button>
+          </div>
+        `}
+      </div>
+      <div class="ins-div"></div>
       <label style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
         <span><strong>Local REST/WS API</strong><br><span class="hint">Endpoint 127.0.0.1:${s.api_port} (Bearer Token)</span></span>
         <input type="checkbox" id="stApi" ${s.api_enabled ? "checked" : ""} />
@@ -714,6 +740,48 @@ async function openSettingsModal() {
     card.querySelector("#thSys").onclick = () => { localStorage.setItem("kilat_theme", "system"); applyThemePreference("system"); openSettingsModal(); };
     card.querySelector("#thDark").onclick = () => { localStorage.setItem("kilat_theme", "dark"); applyThemePreference("dark"); openSettingsModal(); };
     card.querySelector("#thLight").onclick = () => { localStorage.setItem("kilat_theme", "light"); applyThemePreference("light"); openSettingsModal(); };
+    card.querySelector("#stClearCache").onclick = async () => {
+      await api("/api/media-cache/clear", { method: "POST" });
+      toast("Cache media lokal dibersihkan"); openSettingsModal();
+    };
+    const gdCon = card.querySelector("#gdConnect");
+    if (gdCon) gdCon.onclick = async () => {
+      const cid = (card.querySelector("#gdCid").value || "").trim();
+      const sec = (card.querySelector("#gdSec").value || "").trim();
+      if (!cid) { toast("Isi Google OAuth Client ID dulu"); return; }
+      gdCon.disabled = true; gdCon.textContent = "Menunggu login di browser...";
+      try {
+        await api("/api/gdrive/config", { method: "POST", body: JSON.stringify({ client_id: cid, client_secret: sec }) });
+        await api("/api/gdrive/connect", { method: "POST" });
+        toast("Google Drive terhubung!"); openSettingsModal();
+      } catch (e) { toast(e.message); gdCon.disabled = false; gdCon.textContent = "Hubungkan Google Drive"; }
+    };
+    const gdBk = card.querySelector("#gdBackup");
+    if (gdBk) gdBk.onclick = async () => {
+      const pw = (card.querySelector("#gdPass").value || "").trim();
+      if (pw.length < 6) { toast("Password backup minimal 6 karakter"); return; }
+      gdBk.disabled = true; gdBk.textContent = "Mengunggah...";
+      try {
+        await api("/api/gdrive/backup", { method: "POST", body: JSON.stringify({ password: pw }) });
+        toast("Backup terenkripsi tersimpan di Google Drive!"); openSettingsModal();
+      } catch (e) { toast(e.message); gdBk.disabled = false; gdBk.textContent = "Backup Sekarang"; }
+    };
+    const gdRs = card.querySelector("#gdRestore");
+    if (gdRs) gdRs.onclick = async () => {
+      const pw = (card.querySelector("#gdPass").value || "").trim();
+      if (pw.length < 6) { toast("Masukkan password backup Anda"); return; }
+      if (!confirm("Pulihkan database dari Google Drive? Data lokal saat ini akan diganti.")) return;
+      gdRs.disabled = true; gdRs.textContent = "Memulihkan...";
+      try {
+        const res = await api("/api/gdrive/restore", { method: "POST", body: JSON.stringify({ password: pw }) });
+        toast(res.message || "Restore berhasil! Silakan buka ulang Kilat.");
+      } catch (e) { toast(e.message); gdRs.disabled = false; gdRs.textContent = "Pulihkan"; }
+    };
+    const gdDis = card.querySelector("#gdDisconnect");
+    if (gdDis) gdDis.onclick = async () => {
+      await api("/api/gdrive/disconnect", { method: "POST" });
+      toast("Google Drive diputuskan"); openSettingsModal();
+    };
     card.querySelector("#stNotifBtn").onclick = async () => {
       if (!("Notification" in window)) { toast("Browser tidak mendukung notifikasi"); return; }
       const perm = await Notification.requestPermission();

@@ -206,6 +206,11 @@ final class KilatViewModel: ObservableObject {
     @Published var isBackupSheetPresented: Bool = false
     @Published var backupPassword: String = ""
     @Published var backupStatusMessage: String?
+    @Published var gdriveStatus: GDriveBackupStatus = GDriveBackupStatus(configured: false, connected: false, clientId: "", accountEmail: "", lastBackupAtMs: 0, lastBackupSize: 0)
+    @Published var gdriveClientIdDraft: String = ""
+    @Published var gdriveClientSecretDraft: String = ""
+    @Published var isGDriveBusy: Bool = false
+    @Published var mediaCacheStats: MediaCacheStats = MediaCacheStats(fileCount: 0, totalBytes: 0, maxBytes: 1_073_741_824)
 
     // Quick Snippets (`/`), Offline File Converter & OCR Photo Search Index
     @Published var quickSnippets: [QuickSnippet] = QuickSnippetsStore.load()
@@ -1494,6 +1499,93 @@ final class KilatViewModel: ObservableObject {
         galleryPreviewImage = nil
         galleryPreviewMessage = nil
         galleryErrorText = nil
+    }
+
+    func refreshGDriveAndCacheStatus() async {
+        guard let actor = backend else { return }
+        let st = await actor.getGDriveStatus()
+        let mc = await actor.getMediaCacheStats()
+        gdriveStatus = st
+        mediaCacheStats = mc
+        if gdriveClientIdDraft.isEmpty && !st.clientId.isEmpty {
+            gdriveClientIdDraft = st.clientId
+        }
+    }
+
+    func connectGDrive() async {
+        guard let actor = backend else { return }
+        let cid = gdriveClientIdDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else {
+            backupStatusMessage = "Masukkan Google OAuth Client ID terlebih dahulu."
+            return
+        }
+        isGDriveBusy = true
+        backupStatusMessage = "Membuka login Google di browser..."
+        defer { isGDriveBusy = false }
+        do {
+            try await actor.configureGDriveOAuth(clientId: cid, clientSecret: gdriveClientSecretDraft)
+            gdriveStatus = try await actor.connectGDriveOAuth()
+            backupStatusMessage = "Terhubung ke Google Drive (\(gdriveStatus.accountEmail.isEmpty ? "aktif" : gdriveStatus.accountEmail))."
+        } catch let err as KilatError {
+            backupStatusMessage = err.userFacingMessage
+        } catch {
+            backupStatusMessage = error.localizedDescription
+        }
+    }
+
+    func disconnectGDrive() async {
+        guard let actor = backend else { return }
+        do {
+            try await actor.disconnectGDrive()
+            gdriveStatus = await actor.getGDriveStatus()
+            backupStatusMessage = "Tautan Google Drive diputuskan."
+        } catch {
+            backupStatusMessage = error.localizedDescription
+        }
+    }
+
+    func backupToGDrive() async {
+        guard let actor = backend else { return }
+        guard backupPassword.count >= 6 else {
+            backupStatusMessage = "Password backup minimal 6 karakter."
+            return
+        }
+        isGDriveBusy = true
+        backupStatusMessage = "Mengenkripsi & mengunggah ke Google Drive..."
+        defer { isGDriveBusy = false }
+        do {
+            gdriveStatus = try await actor.backupToGDrive(password: backupPassword)
+            backupStatusMessage = "Backup E2EE berhasil diunggah ke Google Drive (\(KilatTheme.formatByteCount(Int64(gdriveStatus.lastBackupSize))))."
+        } catch let err as KilatError {
+            backupStatusMessage = err.userFacingMessage
+        } catch {
+            backupStatusMessage = error.localizedDescription
+        }
+    }
+
+    func restoreFromGDrive() async {
+        guard let actor = backend else { return }
+        guard backupPassword.count >= 6 else {
+            backupStatusMessage = "Masukkan password backup (min. 6 karakter)."
+            return
+        }
+        isGDriveBusy = true
+        backupStatusMessage = "Mengunduh & mendekripsi dari Google Drive..."
+        defer { isGDriveBusy = false }
+        do {
+            backupStatusMessage = try await actor.restoreFromGDrive(password: backupPassword)
+        } catch let err as KilatError {
+            backupStatusMessage = err.userFacingMessage
+        } catch {
+            backupStatusMessage = error.localizedDescription
+        }
+    }
+
+    func clearEncryptedMediaCache() async {
+        guard let actor = backend else { return }
+        try? await actor.clearMediaCache()
+        mediaCacheStats = await actor.getMediaCacheStats()
+        backupStatusMessage = "Cache media terenkripsi lokal dibersihkan."
     }
 
     func runGlobalFtsSearch(_ query: String) async {

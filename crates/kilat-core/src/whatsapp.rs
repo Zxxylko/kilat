@@ -1875,6 +1875,13 @@ impl WhatsAppEngine {
 
     pub async fn download_media(&self, chat_jid: &str, message_id: &str) -> Result<Vec<u8>, KilatError> {
         let canon = self.store.canonical_jid(chat_jid);
+        // 1. Check local AES-256-GCM encrypted media cache first (instant, offline, never expires!)
+        if let Some(cached) =
+            crate::gdrive_backup::load_cached_media(&self.data_dir, &self.master_key, &canon, message_id)
+        {
+            return Ok(cached);
+        }
+
         let raw_proto = self
             .store
             .media_proto(&canon, message_id)?
@@ -1908,9 +1915,157 @@ impl WhatsAppEngine {
             });
         };
 
-        result.map_err(|e| KilatError::NetworkError {
+        let bytes = result.map_err(|e| KilatError::NetworkError {
             detail: format!("Gagal mengunduh media dari WhatsApp CDN: {e}"),
-        })
+        })?;
+        // 2. Persist encrypted copy locally so shared media never disappears even if CDN expires
+        crate::gdrive_backup::save_cached_media(
+            &self.data_dir,
+            &self.master_key,
+            &canon,
+            message_id,
+            &bytes,
+        );
+        Ok(bytes)
+    }
+
+    pub fn get_media_cache_stats(&self) -> crate::gdrive_backup::MediaCacheStats {
+        crate::gdrive_backup::media_cache_stats(&self.data_dir)
+    }
+
+    pub fn clear_media_cache(&self) -> Result<(), KilatError> {
+        crate::gdrive_backup::clear_media_cache(&self.data_dir)
+    }
+
+    pub fn get_gdrive_status(&self) -> crate::gdrive_backup::GDriveBackupStatus {
+        let client_id = self.store.get_setting("gdrive_client_id").unwrap_or_default();
+        let refresh = self.store.get_setting("gdrive_refresh_token").unwrap_or_default();
+        let account_email = self.store.get_setting("gdrive_email").unwrap_or_default();
+        let last_backup_at_ms = self
+            .store
+            .get_setting("gdrive_last_backup_ms")
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0);
+        let last_backup_size = self
+            .store
+            .get_setting("gdrive_last_backup_size")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        crate::gdrive_backup::GDriveBackupStatus {
+            configured: !client_id.trim().is_empty(),
+            connected: !client_id.trim().is_empty() && !refresh.trim().is_empty(),
+            client_id,
+            account_email,
+            last_backup_at_ms,
+            last_backup_size,
+        }
+    }
+
+    pub fn configure_gdrive_oauth(
+        &self,
+        client_id: &str,
+        client_secret: &str,
+    ) -> Result<(), KilatError> {
+        self.store.set_setting("gdrive_client_id", client_id.trim())?;
+        self.store
+            .set_setting("gdrive_client_secret", client_secret.trim())?;
+        Ok(())
+    }
+
+    pub fn connect_gdrive_oauth(&self) -> Result<crate::gdrive_backup::GDriveBackupStatus, KilatError> {
+        let client_id = self.store.get_setting("gdrive_client_id").unwrap_or_default();
+        let client_secret = self
+            .store
+            .get_setting("gdrive_client_secret")
+            .unwrap_or_default();
+        let res = crate::gdrive_backup::run_gdrive_oauth_loopback(&client_id, &client_secret)?;
+        self.store
+            .set_setting("gdrive_refresh_token", &res.refresh_token)?;
+        self.store.set_setting("gdrive_email", &res.account_email)?;
+        Ok(self.get_gdrive_status())
+    }
+
+    pub fn disconnect_gdrive(&self) -> Result<(), KilatError> {
+        self.store.set_setting("gdrive_refresh_token", "")?;
+        self.store.set_setting("gdrive_email", "")?;
+        Ok(())
+    }
+
+    pub fn backup_to_gdrive(
+        &self,
+        password: &str,
+    ) -> Result<crate::gdrive_backup::GDriveBackupStatus, KilatError> {
+        let client_id = self.store.get_setting("gdrive_client_id").unwrap_or_default();
+        let client_secret = self
+            .store
+            .get_setting("gdrive_client_secret")
+            .unwrap_or_default();
+        let refresh = self
+            .store
+            .get_setting("gdrive_refresh_token")
+            .unwrap_or_default();
+
+        self.store.checkpoint_wal();
+        let mut files = std::collections::BTreeMap::new();
+        for name in ["wa_messages.db", "wa_signal.db"] {
+            let p = self.data_dir.join(name);
+            if let Ok(bytes) = std::fs::read(&p) {
+                files.insert(name.to_string(), bytes);
+            }
+        }
+        if files.is_empty() {
+            return Err(KilatError::ValidationError {
+                detail: "Belum ada database lokal untuk dibackup.".into(),
+            });
+        }
+        let archive = crate::gdrive_backup::pack_and_encrypt_backup(&files, password)?;
+        crate::gdrive_backup::upload_backup_to_gdrive(
+            &client_id,
+            &client_secret,
+            &refresh,
+            &archive,
+        )?;
+        let now = crate::wa_store::now_ms();
+        self.store
+            .set_setting("gdrive_last_backup_ms", &now.to_string())?;
+        self.store
+            .set_setting("gdrive_last_backup_size", &archive.len().to_string())?;
+        Ok(self.get_gdrive_status())
+    }
+
+    pub fn restore_from_gdrive(&self, password: &str) -> Result<String, KilatError> {
+        let client_id = self.store.get_setting("gdrive_client_id").unwrap_or_default();
+        let client_secret = self
+            .store
+            .get_setting("gdrive_client_secret")
+            .unwrap_or_default();
+        let refresh = self
+            .store
+            .get_setting("gdrive_refresh_token")
+            .unwrap_or_default();
+
+        let archive =
+            crate::gdrive_backup::download_backup_from_gdrive(&client_id, &client_secret, &refresh)?;
+        let files = crate::gdrive_backup::decrypt_and_unpack_backup(&archive, password)?;
+        let mut restored = 0usize;
+        for name in ["wa_messages.db", "wa_signal.db"] {
+            if let Some(bytes) = files.get(name) {
+                let dest = self.data_dir.join(name);
+                let tmp = self.data_dir.join(format!("{name}.restore"));
+                std::fs::write(&tmp, bytes).map_err(|e| KilatError::StorageError {
+                    detail: format!("gagal menulis restore {name}: {e}"),
+                })?;
+                let _ = std::fs::remove_file(self.data_dir.join(format!("{name}-wal")));
+                let _ = std::fs::remove_file(self.data_dir.join(format!("{name}-shm")));
+                std::fs::rename(&tmp, &dest).map_err(|e| KilatError::StorageError {
+                    detail: format!("gagal mengganti {name}: {e}"),
+                })?;
+                restored += 1;
+            }
+        }
+        Ok(format!(
+            "Berhasil memulihkan {restored} database terenkripsi dari Google Drive. Silakan buka ulang Kilat."
+        ))
     }
 
     pub async fn mark_chat_read(&self, chat_jid: &str) -> Result<u32, KilatError> {

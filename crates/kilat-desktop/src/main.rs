@@ -1373,6 +1373,159 @@ async fn api_call_audio_in(
     Ok(StatusCode::OK)
 }
 
+#[derive(Serialize)]
+struct GDriveCombinedDto {
+    configured: bool,
+    connected: bool,
+    client_id: String,
+    account_email: String,
+    last_backup_at_ms: i64,
+    last_backup_size: u64,
+    cache_files: u64,
+    cache_bytes: u64,
+    cache_max_bytes: u64,
+}
+
+async fn api_gdrive_status(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<GDriveCombinedDto>, StatusCode> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let client = st.client.clone();
+    let dto = tokio::task::spawn_blocking(move || {
+        let g = client.get_gdrive_status();
+        let c = client.get_media_cache_stats();
+        GDriveCombinedDto {
+            configured: g.configured,
+            connected: g.connected,
+            client_id: g.client_id,
+            account_email: g.account_email,
+            last_backup_at_ms: g.last_backup_at_ms,
+            last_backup_size: g.last_backup_size,
+            cache_files: c.file_count,
+            cache_bytes: c.total_bytes,
+            cache_max_bytes: c.max_bytes,
+        }
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(dto))
+}
+
+#[derive(Deserialize)]
+struct GDriveConfigReq {
+    client_id: String,
+    client_secret: Option<String>,
+}
+
+async fn api_gdrive_config(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<GDriveConfigReq>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    tokio::task::spawn_blocking(move || {
+        client.configure_gdrive_oauth(req.client_id, req.client_secret.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn api_gdrive_connect(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    let res = tokio::task::spawn_blocking(move || client.connect_gdrive_oauth())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "connected": res.connected,
+        "account_email": res.account_email
+    })))
+}
+
+async fn api_gdrive_disconnect(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    tokio::task::spawn_blocking(move || client.disconnect_gdrive())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+#[derive(Deserialize)]
+struct GDrivePasswordReq {
+    password: String,
+}
+
+async fn api_gdrive_backup(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<GDrivePasswordReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    let res = tokio::task::spawn_blocking(move || client.backup_to_gdrive(req.password))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "last_backup_at_ms": res.last_backup_at_ms,
+        "last_backup_size": res.last_backup_size
+    })))
+}
+
+async fn api_gdrive_restore(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<GDrivePasswordReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    let msg = tokio::task::spawn_blocking(move || client.restore_from_gdrive(req.password))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "message": msg })))
+}
+
+async fn api_media_cache_clear(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !verify_token(&headers, &st.session_token) {
+        return Err((StatusCode::UNAUTHORIZED, "unauthorized".into()));
+    }
+    let client = st.client.clone();
+    tokio::task::spawn_blocking(move || client.clear_media_cache())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
 async fn api_url_xray(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1490,6 +1643,13 @@ async fn main() {
         .route("/api/call/mute", post(api_call_mute))
         .route("/api/call/audio-out", get(api_call_audio_out))
         .route("/api/call/audio-in", post(api_call_audio_in))
+        .route("/api/gdrive/status", get(api_gdrive_status))
+        .route("/api/gdrive/config", post(api_gdrive_config))
+        .route("/api/gdrive/connect", post(api_gdrive_connect))
+        .route("/api/gdrive/disconnect", post(api_gdrive_disconnect))
+        .route("/api/gdrive/backup", post(api_gdrive_backup))
+        .route("/api/gdrive/restore", post(api_gdrive_restore))
+        .route("/api/media-cache/clear", post(api_media_cache_clear))
         .layer(DefaultBodyLimit::max(36 * 1024 * 1024))
         .with_state(state);
 
