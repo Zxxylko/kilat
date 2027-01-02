@@ -248,8 +248,11 @@ struct ContactInspectorView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                 Spacer()
                 if let chat = vm.selectedChat {
-                    Button("Lihat Semua") {
+                    Button {
                         vm.openSharedMediaGallery(for: chat)
+                    } label: {
+                        Text("Lihat Semua")
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
@@ -687,7 +690,7 @@ struct SharedMediaGallerySheet: View {
                 }
             }
         }
-        .frame(minWidth: 580, minHeight: 460)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func emptyState(icon: String, text: String) -> some View {
@@ -701,52 +704,5 @@ struct SharedMediaGallerySheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 80)
-    }
-}
-
-/// Native macOS `NSWindow` controller for Shared Media, Files & Links.
-/// Completely immune to SwiftUI `.sheet(...)` chain collisions and supports native resize/move.
-@MainActor
-final class SharedMediaWindowController: NSObject, NSWindowDelegate {
-    static let shared = SharedMediaWindowController()
-    private var window: NSWindow?
-    private weak var boundVM: KilatViewModel?
-
-    func show(vm: KilatViewModel, title: String) {
-        boundVM = vm
-        let host = NSHostingController(rootView: SharedMediaGallerySheet(vm: vm))
-        if let existing = window {
-            existing.title = "Media, File & Tautan · \(title)"
-            existing.contentViewController = host
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 540),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
-            backing: .buffered,
-            defer: false
-        )
-        win.title = "Media, File & Tautan · \(title)"
-        win.isReleasedWhenClosed = false
-        win.delegate = self
-        win.contentViewController = host
-        win.center()
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        window = win
-    }
-
-    func closeIfOpen() {
-        if let win = window, win.isVisible {
-            win.orderOut(nil)
-        }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let vm = boundVM, vm.isSharedMediaSheetPresented {
-            vm.closeSharedMediaGallery()
-        }
     }
 }

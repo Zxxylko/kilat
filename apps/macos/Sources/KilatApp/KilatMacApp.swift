@@ -230,22 +230,44 @@ private struct RootContainerView: View {
         } else if !vm.isReadyForMainChat {
             OnboardingView(vm: vm)
         } else {
-            HStack(spacing: 0) {
-                NavigationSplitView {
-                    SidebarView(vm: vm, lockManager: lockManager)
-                        .navigationSplitViewColumnWidth(
-                            min: KilatTheme.Layout.sidebarMinWidth,
-                            ideal: KilatTheme.Layout.sidebarIdealWidth,
-                            max: KilatTheme.Layout.sidebarMaxWidth
-                        )
-                } detail: {
-                    ConversationDetailView(vm: vm)
+            ZStack {
+                HStack(spacing: 0) {
+                    NavigationSplitView {
+                        SidebarView(vm: vm, lockManager: lockManager)
+                            .navigationSplitViewColumnWidth(
+                                min: KilatTheme.Layout.sidebarMinWidth,
+                                ideal: KilatTheme.Layout.sidebarIdealWidth,
+                                max: KilatTheme.Layout.sidebarMaxWidth
+                            )
+                    } detail: {
+                        ConversationDetailView(vm: vm)
+                    }
+
+                    if vm.isInspectorPresented, vm.selectedChat != nil {
+                        Divider()
+                        ContactInspectorView(vm: vm)
+                            .transition(.move(edge: .trailing))
+                    }
                 }
 
-                if vm.isInspectorPresented, vm.selectedChat != nil {
-                    Divider()
-                    ContactInspectorView(vm: vm)
-                        .transition(.move(edge: .trailing))
+                if vm.isSharedMediaSheetPresented {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            vm.closeSharedMediaGallery()
+                        }
+                        .zIndex(40)
+
+                    SharedMediaGallerySheet(vm: vm)
+                        .frame(width: 680, height: 540)
+                        .background(Color(nsColor: .windowBackgroundColor))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.45), radius: 28, y: 12)
+                        .zIndex(50)
                 }
             }
             .sheet(isPresented: $vm.isCommandPalettePresented) {
