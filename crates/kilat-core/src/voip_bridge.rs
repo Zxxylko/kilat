@@ -5,7 +5,7 @@
 //! between `AVAudioEngine` / Apple `VideoToolbox` (Swift) and `whatsapp-rust`'s UDP/DTLS/SCTP
 //! relay transport (Rust).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
@@ -61,6 +61,7 @@ pub struct VoipBridge {
     phase: Arc<StdMutex<String>>,
     last_error: Arc<StdMutex<Option<String>>>,
     generation: Arc<AtomicU64>,
+    has_had_video: AtomicBool,
 }
 
 impl VoipBridge {
@@ -73,6 +74,7 @@ impl VoipBridge {
             phase: Arc::new(StdMutex::new("idle".to_string())),
             last_error: Arc::new(StdMutex::new(None)),
             generation: Arc::new(AtomicU64::new(0)),
+            has_had_video: AtomicBool::new(false),
         }
     }
 
@@ -278,6 +280,7 @@ impl VoipBridge {
         })?;
         let call_id = handle.call_id().to_string();
         let my_gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.has_had_video.store(is_video, Ordering::SeqCst);
         *self.last_error.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.phase.lock().unwrap_or_else(|p| p.into_inner()) = "ringing".to_string();
         self.spawn_event_watcher(&handle, my_gen);
@@ -309,6 +312,7 @@ impl VoipBridge {
         })?;
         let call_id = handle.call_id().to_string();
         let my_gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.has_had_video.store(is_video, Ordering::SeqCst);
         *self.last_error.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.phase.lock().unwrap_or_else(|p| p.into_inner()) = "connecting".to_string();
         self.spawn_event_watcher(&handle, my_gen);
@@ -340,16 +344,34 @@ impl VoipBridge {
     pub async fn set_video_enabled(&self, enabled: bool) -> Result<(), KilatError> {
         if let Some(h) = self.active_handle.lock().await.as_ref() {
             let res = if enabled {
-                // Proper mid-call audio -> video upgrade handshake (`<video state=11>`).
-                // Calling `announce_video_enabled()` (`<video state=1>`) directly without
-                // `start_video()` causes WhatsApp Android/iOS peers to reject with an error.
-                let (cam_tx, cam_rx) = async_channel::bounded::<Vec<u8>>(8);
-                let (peer_vid_tx, peer_vid_rx) = async_channel::bounded::<VideoFrame>(8);
-                if let Some(q) = self.queues.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
-                    q.cam_tx = cam_tx;
-                    q.peer_vid_rx = peer_vid_rx;
+                let make_video_channels = || {
+                    let (cam_tx, cam_rx) = async_channel::bounded::<Vec<u8>>(8);
+                    let (peer_vid_tx, peer_vid_rx) = async_channel::bounded::<VideoFrame>(8);
+                    if let Some(q) = self.queues.lock().unwrap_or_else(|p| p.into_inner()).as_mut()
+                    {
+                        q.cam_tx = cam_tx;
+                        q.peer_vid_rx = peer_vid_rx;
+                    }
+                    (H264Source(cam_rx), H264Sink(peer_vid_tx))
+                };
+                if self.has_had_video.load(Ordering::SeqCst) {
+                    let (src, sink) = make_video_channels();
+                    h.resume_video(src, sink).await
+                } else {
+                    let (src, sink) = make_video_channels();
+                    match h.start_video(src, sink).await {
+                        Ok(()) => {
+                            self.has_had_video.store(true, Ordering::SeqCst);
+                            Ok(())
+                        }
+                        Err(e) if e.to_string().contains("already has video") => {
+                            self.has_had_video.store(true, Ordering::SeqCst);
+                            let (src2, sink2) = make_video_channels();
+                            h.resume_video(src2, sink2).await
+                        }
+                        Err(e) => Err(e),
+                    }
                 }
-                h.start_video(H264Source(cam_rx), H264Sink(peer_vid_tx)).await
             } else {
                 h.stop_video().await
             };
@@ -361,6 +383,7 @@ impl VoipBridge {
     }
 
     pub async fn hangup(&self) {
+        self.has_had_video.store(false, Ordering::SeqCst);
         if let Some(h) = self.active_handle.lock().await.take() {
             let _ = h.terminate().await;
         }
