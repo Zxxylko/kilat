@@ -1867,7 +1867,13 @@ impl WhatsAppEngine {
         })?;
         // Persist sent image/video/file in the local AES-256-GCM media cache so it is
         // immediately available in Shared Media and included in Google Drive E2EE backups.
-        crate::gdrive_backup::save_cached_media(&self.data_dir, &chat_jid, &msg_id, &cached_bytes);
+        crate::gdrive_backup::save_cached_media(
+            &self.data_dir,
+            &self.master_key,
+            &chat_jid,
+            &msg_id,
+            &cached_bytes,
+        );
         self.bump_change("messages", Some(chat_jid.clone()));
 
         self.store
